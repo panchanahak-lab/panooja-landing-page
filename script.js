@@ -1271,6 +1271,147 @@ function updateCategoryCardImages(firstImageByCategory) {
   });
 }
 
+let activeHeroSpotlightProduct = null;
+
+function setHeroSpotlightProduct(product) {
+  if (!product) return;
+  activeHeroSpotlightProduct = product;
+
+  const cfg = window.PANOOJA_CONFIG || {};
+  const heroCfg = String(cfg.HERO_IMAGE || '').trim();
+  const heroImg = document.getElementById('heroImg');
+  if (heroImg && !heroCfg && product.img) {
+    updatePictureWithUrl(heroImg, product.img, product.imageAlt || `${product.name} — PANOOJA`, '/shell-pearl-pendant.jpg');
+  }
+
+  const catEl = document.getElementById('heroSpotlightCat');
+  const titleEl = document.getElementById('heroSpotlightTitle');
+  const priceEl = document.getElementById('heroSpotlightPrice');
+  const viewBtn = document.getElementById('heroSpotlightViewBtn');
+  const addBtn = document.getElementById('heroSpotlightAddBtn');
+
+  if (catEl) catEl.textContent = product.category || 'Jewellery';
+  if (titleEl) titleEl.textContent = product.name;
+  if (priceEl) priceEl.textContent = `₹${Number(product.finalPrice || 0).toLocaleString('en-IN')}`;
+  if (viewBtn) {
+    viewBtn.href = `/product/${product.slug}`;
+    viewBtn.setAttribute('data-slug', product.slug);
+    viewBtn.setAttribute('data-sku', product.sku);
+  }
+  if (addBtn) {
+    if (product.isOutOfStock) {
+      addBtn.style.display = 'none';
+    } else {
+      addBtn.style.display = 'inline-flex';
+      addBtn.textContent = '+ Bag';
+    }
+  }
+
+  document.querySelectorAll('#heroDeckList .hero-deck-item').forEach(row => {
+    row.classList.toggle('is-active', row.getAttribute('data-sku') === product.sku);
+  });
+}
+
+function renderHeroShowcase(formattedProducts, categoryCounts) {
+  const pillsWrap = document.getElementById('heroCategoryPills');
+  const list = Array.isArray(formattedProducts) ? formattedProducts : [];
+
+  if (pillsWrap) {
+    const pills = [
+      { key: 'all', label: `Shop All (${list.length})` },
+      ...CATEGORY_NAV_CONFIG
+        .filter(c => (categoryCounts.get(c.key) || 0) > 0)
+        .map(c => ({ key: c.key, label: `${c.label} (${categoryCounts.get(c.key)})` }))
+    ];
+    pillsWrap.innerHTML = pills.map((p, idx) =>
+      `<button type="button" class="hero-cat-pill${idx === 0 ? ' is-active' : ''}" data-hero-filter="${escapeHTML(p.key)}">${escapeHTML(p.label)}</button>`
+    ).join('');
+
+    pillsWrap.querySelectorAll('.hero-cat-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-hero-filter') || 'all';
+        pillsWrap.querySelectorAll('.hero-cat-pill').forEach(b => b.classList.remove('is-active'));
+        btn.classList.add('is-active');
+
+        const filterBtn = document.querySelector(`.category-filter-wrap .filter-btn[data-filter="${key}"]`);
+        if (filterBtn && !filterBtn.hidden) {
+          document.querySelectorAll('.category-filter-wrap .filter-btn').forEach(b => b.classList.remove('active'));
+          filterBtn.classList.add('active');
+          applyCategoryFilter();
+          setActiveDesktopNav(key !== 'all' ? key : 'shop');
+        }
+        const shopSection = document.getElementById('shop');
+        if (shopSection) shopSection.scrollIntoView({ behavior: 'smooth' });
+      });
+    });
+  }
+
+  const deckWrap = document.getElementById('heroCuratedDeck');
+  const deckList = document.getElementById('heroDeckList');
+  const deckAllLink = document.getElementById('heroDeckAllLink');
+
+  if (deckWrap && deckList && list.length > 0) {
+    const featuredSlice = list.slice(0, 4);
+    deckList.innerHTML = featuredSlice.map(p => `
+      <div class="hero-deck-item" data-sku="${escapeHTML(p.sku)}" tabindex="0" role="button" aria-label="Preview ${escapeHTML(p.name)}">
+        <img src="${escapeHTML(p.img)}" alt="${escapeHTML(p.imageAlt)}" class="hero-deck-thumb" loading="lazy" referrerPolicy="no-referrer" onerror="if(this.src!=='${p.fallbackImg}'){this.src='${p.fallbackImg}';}" />
+        <div class="hero-deck-meta">
+          <span class="hero-deck-cat">${escapeHTML(p.category)}</span>
+          <div class="hero-deck-name">${escapeHTML(p.name)}</div>
+          <div class="hero-deck-price">₹${Number(p.finalPrice || 0).toLocaleString('en-IN')}</div>
+        </div>
+        <a href="/product/${escapeHTML(p.slug)}" class="hero-deck-open quick-view-trigger" data-sku="${escapeHTML(p.sku)}" data-slug="${escapeHTML(p.slug)}" aria-label="View ${escapeHTML(p.name)}">View</a>
+      </div>
+    `).join('');
+
+    if (deckAllLink) {
+      deckAllLink.textContent = `View all ${list.length} →`;
+    }
+    deckWrap.style.display = 'flex';
+
+    deckList.querySelectorAll('.hero-deck-item').forEach(itemEl => {
+      const selectProduct = () => {
+        const sku = itemEl.getAttribute('data-sku');
+        const matched = loadedProductsMap.get(sku);
+        if (matched) setHeroSpotlightProduct(matched);
+      };
+      itemEl.addEventListener('click', (e) => {
+        if (e.target.closest('.quick-view-trigger')) return;
+        selectProduct();
+      });
+      itemEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          selectProduct();
+        }
+      });
+    });
+
+    const heroAddBtn = document.getElementById('heroSpotlightAddBtn');
+    if (heroAddBtn && !heroAddBtn.dataset.boundHeroAdd) {
+      heroAddBtn.dataset.boundHeroAdd = 'true';
+      heroAddBtn.addEventListener('click', () => {
+        if (!activeHeroSpotlightProduct || activeHeroSpotlightProduct.isOutOfStock) return;
+        if (typeof addToCart === 'function') {
+          addToCart({
+            id: activeHeroSpotlightProduct.sku,
+            title: activeHeroSpotlightProduct.name,
+            price: activeHeroSpotlightProduct.finalPrice,
+            img: activeHeroSpotlightProduct.images ? activeHeroSpotlightProduct.images[0] : activeHeroSpotlightProduct.img,
+            category: activeHeroSpotlightProduct.category,
+            quantity: 1
+          });
+        }
+      });
+    }
+
+    const defaultHeroProduct =
+      list.find(p => /sea shell pearl pendant/i.test(p.name)) ||
+      list[0];
+    setHeroSpotlightProduct(defaultHeroProduct);
+  }
+}
+
 // Render horizontal row of first 4-6 products under hero headline on mobile
 function renderMobileQuickProducts(products) {
   const wrap = document.getElementById('mobileQuickProducts');
@@ -1290,6 +1431,7 @@ function renderMobileQuickProducts(products) {
         <img src="${escapeHTML(p.img)}" alt="${escapeHTML(p.imageAlt)}" loading="lazy" referrerPolicy="no-referrer" onerror="if(this.src!=='${p.fallbackImg}'){this.src='${p.fallbackImg}';}" />
       </div>
       <div class="mobile-quick-meta">
+        <span class="mobile-quick-cat">${escapeHTML(p.category)}</span>
         <span class="mobile-quick-name">${escapeHTML(p.name)}</span>
         <span class="mobile-quick-price">₹${p.finalPrice.toLocaleString('en-IN')}</span>
       </div>
@@ -1303,6 +1445,9 @@ function renderMobileQuickProducts(products) {
 function applyCategoryFilter() {
   const activeBtn = document.querySelector('.filter-btn.active');
   const filter = activeBtn ? activeBtn.getAttribute('data-filter') : 'all';
+  document.querySelectorAll('#heroCategoryPills .hero-cat-pill').forEach(p => {
+    p.classList.toggle('is-active', p.getAttribute('data-hero-filter') === filter);
+  });
   const productCards = document.querySelectorAll('.product-card');
   const emptyMsg = document.getElementById('emptyCategoryMsg');
   const productGrid = document.getElementById('productGrid');
@@ -1622,10 +1767,11 @@ async function loadLiveProducts() {
     // Inject SEO Schema for Products (Individual Product Schema per item)
     injectProductSchema(formattedProducts);
 
-    // Hide empty categories, sync category/feature images, render mobile quick row, and apply active filter
+    // Hide empty categories, sync category/feature images, render Hero Showcase & mobile quick row, and apply active filter
     updateCategoryVisibility(categoryCounts);
     updateCategoryCardImages(firstImageByCategory);
     applyConfiguredFeatureImages(formattedProducts);
+    renderHeroShowcase(formattedProducts, categoryCounts);
     renderMobileQuickProducts(formattedProducts);
     applyCategoryFilter();
 
