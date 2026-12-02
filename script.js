@@ -233,18 +233,71 @@ function initScrollNavHighlight() {
   updateCurrentSection();
 }
 
-// Sticky header scroll effect
-window.addEventListener('scroll', () => {
-  if (header) {
-    if (window.scrollY > 40) {
-      header.classList.add('scrolled');
-    } else {
-      header.classList.remove('scrolled');
-    }
-  }
-});
+// Cohesive Scroll Choreography: Progress Bar, Header Shrink, Hero/Story Motion & Reveals
+const prefersReducedMotionQuery = typeof window.matchMedia === 'function'
+  ? window.matchMedia('(prefers-reduced-motion: reduce)')
+  : null;
 
-// Reveal animations on scroll
+const scrollProgressBar = document.getElementById('scrollProgressBar');
+const heroImgScrollEl = document.getElementById('heroImg');
+const heroSectionEl = document.getElementById('hero');
+const storyPanelEl = document.getElementById('storyPanel');
+const storyImgScrollEl = document.getElementById('storyImg');
+
+let scrollRafPending = false;
+function handleScrollChoreography() {
+  scrollRafPending = false;
+  const scrollY = window.scrollY || window.pageYOffset || 0;
+
+  if (header) {
+    header.classList.toggle('scrolled', scrollY > 36);
+  }
+
+  if (scrollProgressBar) {
+    const docHeight = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    const progress = Math.max(0, Math.min(1, scrollY / docHeight));
+    scrollProgressBar.style.setProperty('--scroll-progress', progress.toFixed(4));
+    scrollProgressBar.classList.toggle('is-visible', scrollY > 12);
+  }
+
+  const reduced = prefersReducedMotionQuery && prefersReducedMotionQuery.matches;
+  const isDesktop = window.innerWidth >= 1024;
+  if (!reduced && isDesktop) {
+    if (heroImgScrollEl && heroSectionEl) {
+      const heroHeight = Math.max(1, heroSectionEl.offsetHeight);
+      const heroRatio = Math.max(0, Math.min(1, scrollY / heroHeight));
+      heroImgScrollEl.style.setProperty('--hero-parallax', `${(heroRatio * 22).toFixed(1)}px`);
+    }
+    if (storyImgScrollEl && storyPanelEl) {
+      const rect = storyPanelEl.getBoundingClientRect();
+      const vh = window.innerHeight || 800;
+      if (rect.top < vh && rect.bottom > 0) {
+        const storyCenter = (rect.top + rect.height * 0.5) / vh;
+        const offset = Math.max(-10, Math.min(10, (0.5 - storyCenter) * 20));
+        storyImgScrollEl.style.setProperty('--story-parallax', `${offset.toFixed(1)}px`);
+      }
+    }
+  } else {
+    if (heroImgScrollEl) heroImgScrollEl.style.setProperty('--hero-parallax', '0px');
+    if (storyImgScrollEl) storyImgScrollEl.style.setProperty('--story-parallax', '0px');
+  }
+}
+
+window.addEventListener('scroll', () => {
+  if (!scrollRafPending) {
+    scrollRafPending = true;
+    window.requestAnimationFrame(handleScrollChoreography);
+  }
+}, { passive: true });
+window.addEventListener('resize', () => {
+  if (!scrollRafPending) {
+    scrollRafPending = true;
+    window.requestAnimationFrame(handleScrollChoreography);
+  }
+}, { passive: true });
+handleScrollChoreography();
+
+// Reveal animations on scroll (supports stagger and mask unveils)
 const observer = new IntersectionObserver((entries) => {
   entries.forEach((entry) => {
     if (entry.isIntersecting) {
@@ -252,9 +305,29 @@ const observer = new IntersectionObserver((entries) => {
       observer.unobserve(entry.target);
     }
   });
-}, { threshold: 0.05, rootMargin: '0px 0px 50px 0px' });
+}, { threshold: 0.02, rootMargin: '0px 0px 140px 0px' });
 
-document.querySelectorAll('.reveal').forEach((element) => observer.observe(element));
+function observeRevealElements(container = document) {
+  container.querySelectorAll('.reveal, .reveal-mask').forEach((element) => {
+    if (!element.classList.contains('visible')) {
+      observer.observe(element);
+    }
+  });
+}
+observeRevealElements(document);
+
+// Our Story 3-Stage Scroll Reveal Observer
+if (storyPanelEl) {
+  const storyObserver = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      if (entry.isIntersecting) {
+        storyPanelEl.classList.add('is-story-visible');
+        storyObserver.unobserve(storyPanelEl);
+      }
+    });
+  }, { threshold: 0.16, rootMargin: '0px 0px -40px 0px' });
+  storyObserver.observe(storyPanelEl);
+}
 
 // Update footer year
 const yearEl = document.getElementById('year');
@@ -683,37 +756,14 @@ function updatePictureWithUrl(imgEl, primaryUrl, altText, fallbackUrl = '') {
   imgEl.src = primaryUrl;
 }
 
-function applyConfiguredFeatureImages(formattedProducts = []) {
+function applyConfiguredFeatureImages() {
   const cfg = window.PANOOJA_CONFIG || {};
-  const list = Array.isArray(formattedProducts) ? formattedProducts : [];
-  const seaShellProduct =
-    list.find(p => /sea shell pearl pendant/i.test(p.name)) ||
-    list.find(p => p.categoryKey === 'pendants') ||
-    list[0] ||
-    null;
-
-  const resolveFeatureImg = (cfgVal, defaultLocalWebp, defaultAlt) => {
-    const cleanCfg = String(cfgVal || '').trim();
-    if (cleanCfg) {
-      return { url: cleanCfg, alt: defaultAlt };
-    }
-    if (seaShellProduct && seaShellProduct.img) {
-      return {
-        url: seaShellProduct.img,
-        alt: seaShellProduct.imageAlt || `${seaShellProduct.name} — PANOOJA`
-      };
-    }
-    return { url: defaultLocalWebp, alt: defaultAlt };
-  };
 
   const heroImg = document.getElementById('heroImg');
   if (heroImg) {
     const heroCfg = String(cfg.HERO_IMAGE || '').trim();
     if (heroCfg) {
-      updatePictureWithUrl(heroImg, heroCfg, heroImg.alt, '/shell-pearl-pendant.jpg');
-    } else if (seaShellProduct && seaShellProduct.img) {
-      const heroData = resolveFeatureImg('', '/shell-pearl-pendant.webp', heroImg.alt);
-      updatePictureWithUrl(heroImg, heroData.url, heroData.alt, '/shell-pearl-pendant.jpg');
+      updatePictureWithUrl(heroImg, heroCfg, heroImg.alt, '/hero-editorial.jpg');
     }
   }
 
@@ -721,14 +771,11 @@ function applyConfiguredFeatureImages(formattedProducts = []) {
   if (storyImg) {
     const storyCfg = String(cfg.STORY_IMAGE || '').trim();
     if (storyCfg) {
-      updatePictureWithUrl(storyImg, storyCfg, storyImg.alt, '/shell-pearl-pendant.jpg');
-    } else if (seaShellProduct && seaShellProduct.img) {
-      const storyData = resolveFeatureImg('', '/shell-pearl-pendant.webp', storyImg.alt);
-      updatePictureWithUrl(storyImg, storyData.url, storyData.alt, '/shell-pearl-pendant.jpg');
+      updatePictureWithUrl(storyImg, storyCfg, storyImg.alt, '/story-editorial.jpg');
     }
   }
 }
-applyConfiguredFeatureImages([]);
+applyConfiguredFeatureImages();
 
 // Global Store of Loaded Products for Quick View, SEO & Filtering
 let loadedProductsMap = new Map();
@@ -1251,214 +1298,133 @@ function updateCategoryVisibility(categoryCounts) {
   updateHomepageSeoFromLiveCategories(activeCategoryKeys);
 }
 
-// Use the first live product image in each category for its Shop-by-Category card
-function updateCategoryCardImages(firstImageByCategory) {
+// Distinct Category Card Images (avoid repeating Hero, Story, Signature Collection & main product card thumbnails)
+function updateCategoryCardImages(formattedProducts = []) {
+  const list = Array.isArray(formattedProducts) ? formattedProducts : [];
+  const earringsProd = list.find(p => p.categoryKey === 'earrings');
+  const pendantsProd = list.find(p => p.categoryKey === 'pendants');
+
   document.querySelectorAll('#collections .collection-card[data-filter-target]').forEach(card => {
     const img = card.querySelector('img.card-image');
     if (!img) return;
     const target = card.getAttribute('data-filter-target') || '';
-    const liveImg = firstImageByCategory.get(target);
     const fallbackJpg = img.getAttribute('data-fallback-jpg') || '';
-    const fallbackWebp = card.querySelector('source[data-fallback-srcset]')?.getAttribute('data-fallback-srcset') || '';
 
-    if (liveImg) {
-      updatePictureWithUrl(img, liveImg, img.alt, fallbackJpg || CATEGORY_FALLBACKS.default);
-    } else if (!card.hidden && (fallbackWebp || fallbackJpg)) {
-      const sourceEl = card.querySelector('source');
-      if (sourceEl && fallbackWebp) sourceEl.setAttribute('srcset', fallbackWebp);
-      if (fallbackJpg) img.src = fallbackJpg;
+    let chosenUrl = fallbackJpg;
+    if (!chosenUrl) {
+      const catProd = target === 'earrings' ? earringsProd
+        : target === 'pendants' ? pendantsProd
+        : list.find(p => p.categoryKey === target);
+      if (catProd && catProd.images && catProd.images.length > 0) {
+        chosenUrl = catProd.images[1] || catProd.images[0];
+      }
+    }
+    if (chosenUrl) {
+      updatePictureWithUrl(img, chosenUrl, img.alt, fallbackJpg || CATEGORY_FALLBACKS.default);
     }
   });
 }
 
-let activeHeroSpotlightProduct = null;
+// Render Signature Collection using distinct carousel angles from Hero, Categories & Story
+function renderSignatureCollection(formattedProducts = []) {
+  const section = document.getElementById('signatureCollection');
+  const grid = document.getElementById('signatureGrid');
+  if (!section || !grid) return;
 
-function setHeroSpotlightProduct(product) {
-  if (!product) return;
-  activeHeroSpotlightProduct = product;
-
-  const cfg = window.PANOOJA_CONFIG || {};
-  const heroCfg = String(cfg.HERO_IMAGE || '').trim();
-  const heroImg = document.getElementById('heroImg');
-  if (heroImg && !heroCfg && product.img) {
-    updatePictureWithUrl(heroImg, product.img, product.imageAlt || `${product.name} — PANOOJA`, '/shell-pearl-pendant.jpg');
-  }
-
-  const catEl = document.getElementById('heroSpotlightCat');
-  const titleEl = document.getElementById('heroSpotlightTitle');
-  const priceEl = document.getElementById('heroSpotlightPrice');
-  const viewBtn = document.getElementById('heroSpotlightViewBtn');
-  const addBtn = document.getElementById('heroSpotlightAddBtn');
-
-  if (catEl) catEl.textContent = product.category || 'Jewellery';
-  if (titleEl) titleEl.textContent = product.name;
-  if (priceEl) priceEl.textContent = `₹${Number(product.finalPrice || 0).toLocaleString('en-IN')}`;
-  if (viewBtn) {
-    viewBtn.href = `/product/${product.slug}`;
-    viewBtn.setAttribute('data-slug', product.slug);
-    viewBtn.setAttribute('data-sku', product.sku);
-  }
-  if (addBtn) {
-    if (product.isOutOfStock) {
-      addBtn.style.display = 'none';
-    } else {
-      addBtn.style.display = 'inline-flex';
-      addBtn.textContent = '+ Bag';
-    }
-  }
-
-  document.querySelectorAll('#heroDeckList .hero-deck-item').forEach(row => {
-    row.classList.toggle('is-active', row.getAttribute('data-sku') === product.sku);
-  });
-}
-
-function renderHeroShowcase(formattedProducts, categoryCounts) {
-  const pillsWrap = document.getElementById('heroCategoryPills');
-  const list = Array.isArray(formattedProducts) ? formattedProducts : [];
-
-  if (pillsWrap) {
-    const pills = [
-      { key: 'all', label: `Shop All (${list.length})` },
-      ...CATEGORY_NAV_CONFIG
-        .filter(c => (categoryCounts.get(c.key) || 0) > 0)
-        .map(c => ({ key: c.key, label: `${c.label} (${categoryCounts.get(c.key)})` }))
-    ];
-    pillsWrap.innerHTML = pills.map((p, idx) =>
-      `<button type="button" class="hero-cat-pill${idx === 0 ? ' is-active' : ''}" data-hero-filter="${escapeHTML(p.key)}">${escapeHTML(p.label)}</button>`
-    ).join('');
-
-    pillsWrap.querySelectorAll('.hero-cat-pill').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const key = btn.getAttribute('data-hero-filter') || 'all';
-        pillsWrap.querySelectorAll('.hero-cat-pill').forEach(b => b.classList.remove('is-active'));
-        btn.classList.add('is-active');
-
-        const filterBtn = document.querySelector(`.category-filter-wrap .filter-btn[data-filter="${key}"]`);
-        if (filterBtn && !filterBtn.hidden) {
-          document.querySelectorAll('.category-filter-wrap .filter-btn').forEach(b => b.classList.remove('active'));
-          filterBtn.classList.add('active');
-          applyCategoryFilter();
-          setActiveDesktopNav(key !== 'all' ? key : 'shop');
-        }
-        const shopSection = document.getElementById('shop');
-        if (shopSection) shopSection.scrollIntoView({ behavior: 'smooth' });
-      });
-    });
-  }
-
-  const deckWrap = document.getElementById('heroCuratedDeck');
-  const deckList = document.getElementById('heroDeckList');
-  const deckAllLink = document.getElementById('heroDeckAllLink');
-
-  if (deckWrap && deckList && list.length > 0) {
-    const featuredSlice = list.slice(0, 4);
-    deckList.innerHTML = featuredSlice.map(p => `
-      <div class="hero-deck-item" data-sku="${escapeHTML(p.sku)}" tabindex="0" role="button" aria-label="Preview ${escapeHTML(p.name)}">
-        <img src="${escapeHTML(p.img)}" alt="${escapeHTML(p.imageAlt)}" class="hero-deck-thumb" loading="lazy" referrerPolicy="no-referrer" onerror="if(this.src!=='${p.fallbackImg}'){this.src='${p.fallbackImg}';}" />
-        <div class="hero-deck-meta">
-          <span class="hero-deck-cat">${escapeHTML(p.category)}</span>
-          <div class="hero-deck-name">${escapeHTML(p.name)}</div>
-          <div class="hero-deck-price">₹${Number(p.finalPrice || 0).toLocaleString('en-IN')}</div>
-        </div>
-        <a href="/product/${escapeHTML(p.slug)}" class="hero-deck-open quick-view-trigger" data-sku="${escapeHTML(p.sku)}" data-slug="${escapeHTML(p.slug)}" aria-label="View ${escapeHTML(p.name)}">View</a>
-      </div>
-    `).join('');
-
-    if (deckAllLink) {
-      deckAllLink.textContent = `View all ${list.length} →`;
-    }
-    deckWrap.style.display = 'flex';
-
-    deckList.querySelectorAll('.hero-deck-item').forEach(itemEl => {
-      const selectProduct = () => {
-        const sku = itemEl.getAttribute('data-sku');
-        const matched = loadedProductsMap.get(sku);
-        if (matched) setHeroSpotlightProduct(matched);
-      };
-      itemEl.addEventListener('click', (e) => {
-        if (e.target.closest('.quick-view-trigger')) return;
-        selectProduct();
-      });
-      itemEl.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          selectProduct();
-        }
-      });
-    });
-
-    const heroAddBtn = document.getElementById('heroSpotlightAddBtn');
-    if (heroAddBtn && !heroAddBtn.dataset.boundHeroAdd) {
-      heroAddBtn.dataset.boundHeroAdd = 'true';
-      heroAddBtn.addEventListener('click', () => {
-        if (!activeHeroSpotlightProduct || activeHeroSpotlightProduct.isOutOfStock) return;
-        if (typeof addToCart === 'function') {
-          addToCart({
-            id: activeHeroSpotlightProduct.sku,
-            title: activeHeroSpotlightProduct.name,
-            price: activeHeroSpotlightProduct.finalPrice,
-            img: activeHeroSpotlightProduct.images ? activeHeroSpotlightProduct.images[0] : activeHeroSpotlightProduct.img,
-            category: activeHeroSpotlightProduct.category,
-            quantity: 1
-          });
-        }
-      });
-    }
-
-    const defaultHeroProduct =
-      list.find(p => /sea shell pearl pendant/i.test(p.name)) ||
-      list[0];
-    setHeroSpotlightProduct(defaultHeroProduct);
-  }
-}
-
-// Render horizontal row of first 4-6 products under hero headline on mobile
-function renderMobileQuickProducts(products) {
-  const wrap = document.getElementById('mobileQuickProducts');
-  const rail = document.getElementById('mobileQuickRail');
-  if (!wrap || !rail) return;
-
-  if (!products || products.length === 0) {
-    wrap.style.display = 'none';
-    rail.innerHTML = '';
+  const list = Array.isArray(formattedProducts) ? formattedProducts.filter(p => !p.isOutOfStock) : [];
+  if (list.length < 2) {
+    section.style.display = 'none';
+    grid.innerHTML = '';
     return;
   }
 
-  const slice = products.slice(0, 6);
-  rail.innerHTML = slice.map(p => `
-    <a href="/product/${escapeHTML(p.slug)}" class="mobile-quick-card quick-view-trigger" data-sku="${escapeHTML(p.sku)}" data-slug="${escapeHTML(p.slug)}">
-      <div class="mobile-quick-img">
-        <img src="${escapeHTML(p.img)}" alt="${escapeHTML(p.imageAlt)}" loading="lazy" referrerPolicy="no-referrer" onerror="if(this.src!=='${p.fallbackImg}'){this.src='${p.fallbackImg}';}" />
+  // Image Drive IDs reserved for Hero, Categories, and Story so Signature stays visually distinct
+  const reservedTokens = new Set([
+    '1EyLV4hb0UdJfLOEmig_GUEGTE8CcFrvn', // Hero editorial model
+    '1QVDetfpMjHlneMRY5gWoLHC7ckkpf2lL', // Category Earrings editorial pair
+    '1JbJe-Q9mcf27jyztiK2wDKySCTCahExD', // Category Pendants editorial flatlay
+    '10RRujqC8YnajespS_a4soIk-5AIazAve'  // Story hand editorial
+  ]);
+
+  const isReserved = (url) => {
+    if (!url) return true;
+    for (const token of reservedTokens) {
+      if (url.includes(token)) return true;
+    }
+    return false;
+  };
+
+  const picks = [];
+  const usedUrls = new Set();
+
+  // Prefer variety across live products, choosing a non-primary / non-reserved gallery angle
+  for (const prod of list) {
+    if (picks.length >= 4) break;
+    const imgs = Array.isArray(prod.images) ? prod.images : [];
+    // Prefer slide indices [2], [1], or last unused non-reserved angle before falling back to [0]
+    const candidates = [
+      ...imgs.slice(1).reverse(),
+      ...imgs
+    ].filter(u => u && !isReserved(u) && !usedUrls.has(u));
+
+    // Specifically avoid reusing card 0's cover thumbnail when multiple slides exist
+    const nonCover = candidates.find(u => u !== imgs[0]);
+    const chosen = nonCover || candidates[0] || imgs[0] || prod.img;
+    if (chosen) {
+      usedUrls.add(chosen);
+      picks.push({ product: prod, imageUrl: chosen });
+    }
+  }
+
+  if (picks.length < 2) {
+    section.style.display = 'none';
+    grid.innerHTML = '';
+    return;
+  }
+
+  grid.classList.remove('signature-grid-2', 'signature-grid-3');
+  if (picks.length === 2) grid.classList.add('signature-grid-2');
+  else if (picks.length === 3) grid.classList.add('signature-grid-3');
+
+  grid.innerHTML = picks.map(({ product, imageUrl }, idx) => `
+    <a href="/product/${escapeHTML(product.slug)}" class="signature-card reveal reveal-stagger quick-view-trigger" style="--stagger-index: ${idx};" data-sku="${escapeHTML(product.sku)}" data-slug="${escapeHTML(product.slug)}">
+      <div class="signature-img-wrap">
+        <img src="${escapeHTML(imageUrl)}" alt="${escapeHTML(product.imageAlt)}" loading="lazy" referrerPolicy="no-referrer" onerror="if(this.src!=='${product.fallbackImg}'){this.src='${product.fallbackImg}';}" />
       </div>
-      <div class="mobile-quick-meta">
-        <span class="mobile-quick-cat">${escapeHTML(p.category)}</span>
-        <span class="mobile-quick-name">${escapeHTML(p.name)}</span>
-        <span class="mobile-quick-price">₹${p.finalPrice.toLocaleString('en-IN')}</span>
+      <div class="signature-info">
+        <span class="signature-category">${escapeHTML(product.category)}</span>
+        <h3>${escapeHTML(product.name)}</h3>
+        <div class="signature-footer-row">
+          <span class="signature-price">₹${Number(product.finalPrice || 0).toLocaleString('en-IN')}</span>
+          <span class="signature-cta">View Piece →</span>
+        </div>
       </div>
     </a>
   `).join('');
 
-  wrap.removeAttribute('style');
+  section.style.display = '';
+  observeRevealElements(grid);
 }
 
 // Category Filter Logic
 function applyCategoryFilter() {
   const activeBtn = document.querySelector('.filter-btn.active');
   const filter = activeBtn ? activeBtn.getAttribute('data-filter') : 'all';
-  document.querySelectorAll('#heroCategoryPills .hero-cat-pill').forEach(p => {
-    p.classList.toggle('is-active', p.getAttribute('data-hero-filter') === filter);
-  });
   const productCards = document.querySelectorAll('.product-card');
   const emptyMsg = document.getElementById('emptyCategoryMsg');
   const productGrid = document.getElementById('productGrid');
   
   let visibleCount = 0;
-  productCards.forEach(card => {
+  productCards.forEach((card, idx) => {
     const cardCategory = card.getAttribute('data-category');
     if (filter === 'all' || filter === cardCategory) {
       card.style.display = 'flex';
       visibleCount++;
-      setTimeout(() => card.classList.add('visible'), 50);
+      card.style.transitionDelay = `${(visibleCount - 1) % 3 * 70}ms`;
+      if (card.dataset.filterShown || window.scrollY > 120) {
+        setTimeout(() => card.classList.add('visible'), 30);
+      }
+      card.dataset.filterShown = 'true';
     } else {
       card.style.display = 'none';
       card.classList.remove('visible');
@@ -1671,9 +1637,9 @@ async function loadLiveProducts() {
       }
       formattedProducts.push(productObj);
 
-      // Create Product Card DOM Element
+      // Create Product Card DOM Element (staggered scroll-triggered reveal)
       const card = document.createElement('div');
-      card.className = `product-card reveal visible ${isOutOfStock ? 'is-out-of-stock' : ''}`;
+      card.className = `product-card reveal ${isOutOfStock ? 'is-out-of-stock' : ''}`;
       card.setAttribute('data-category', categoryKey);
       card.setAttribute('data-sku', sku);
       card.setAttribute('data-slug', slug);
@@ -1767,13 +1733,13 @@ async function loadLiveProducts() {
     // Inject SEO Schema for Products (Individual Product Schema per item)
     injectProductSchema(formattedProducts);
 
-    // Hide empty categories, sync category/feature images, render Hero Showcase & mobile quick row, and apply active filter
+    // Hide empty categories, sync distinct category/signature/feature images, and apply active filter
     updateCategoryVisibility(categoryCounts);
-    updateCategoryCardImages(firstImageByCategory);
-    applyConfiguredFeatureImages(formattedProducts);
-    renderHeroShowcase(formattedProducts, categoryCounts);
-    renderMobileQuickProducts(formattedProducts);
+    updateCategoryCardImages(formattedProducts);
+    applyConfiguredFeatureImages();
+    renderSignatureCollection(formattedProducts);
     applyCategoryFilter();
+    observeRevealElements(productGrid);
 
     // Deep linking: Open product modal if visiting a unique product URL (/product/:slug or ?product=:slug)
     checkInitialProductDeepLink();
@@ -2392,6 +2358,16 @@ async function hydrateHeaderCategories() {
 
 // Initialize live products on DOM load, plus apply ?category= filter & header nav sync
 if (document.getElementById('productGrid')) {
+  // Synchronously pre-hydrate header categories from session cache to avoid back-navigation nav jump
+  try {
+    const cachedCats = sessionStorage.getItem('panooja_live_categories');
+    if (cachedCats) {
+      const parsedCats = JSON.parse(cachedCats);
+      if (Array.isArray(parsedCats) && parsedCats.length > 0) {
+        renderHeaderCategoryLinks(parsedCats);
+      }
+    }
+  } catch (e) {}
   loadLiveProducts().then(() => {
     const urlCat = new URLSearchParams(window.location.search).get('category');
     if (urlCat) {

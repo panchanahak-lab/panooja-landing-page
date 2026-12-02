@@ -32,7 +32,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   
-  <link rel="stylesheet" href="/styles.css?v=16" />
+  <link rel="stylesheet" href="/styles.css?v=18" />
 
   <!-- Google Identity Services (Sign in with Google / Gmail) -->
   <meta name="google-signin-client_id" content="63300831514-5qg0db4qmdnfa5g4vkfqh339e3asriv2.apps.googleusercontent.com" />
@@ -68,6 +68,7 @@
   </script>
 </head>
 <body>
+  <div class="scroll-progress-bar" id="scrollProgressBar" aria-hidden="true"></div>
   <!-- Top Announcement Bar -->
   <div class="announcement" id="liveAnnouncementBar" data-live-offers="true">
     <div class="announcement-center">
@@ -97,7 +98,7 @@
     </nav>
 
     <a class="brand" href="/" aria-label="PANOOJA Home">
-      <img src="/logo.png" alt="PANOOJA" class="header-logo" />
+      <img src="/panooja-logo-transparent.png" alt="PANOOJA" class="header-logo" onerror="this.onerror=null;this.src='/logo.png';" />
     </a>
 
     <div class="header-actions">
@@ -119,7 +120,7 @@
     <div class="mobile-menu-topbar">
       <button type="button" class="mobile-menu-close" id="mobileMenuCloseBtn" aria-label="Close menu">&times;</button>
       <a class="mobile-menu-brand" href="/" aria-label="PANOOJA Home">
-        <img src="/logo.png" alt="PANOOJA" class="header-logo" />
+        <img src="/panooja-logo-transparent.png" alt="PANOOJA" class="header-logo" onerror="this.onerror=null;this.src='/logo.png';" />
       </a>
       <button type="button" class="mobile-menu-bag" id="mobileMenuBagBtn" aria-label="Open bag, 0 items">
         <svg class="cart-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line><path d="M16 10a4 4 0 0 1-8 0"></path></svg>
@@ -161,65 +162,30 @@
   <main>
     <!-- Hero Section -->
     <section class="hero" id="hero">
-      <div class="hero-copy">
-        <p class="eyebrow">316L STAINLESS STEEL · WATERPROOF &amp; ANTI-TARNISH</p>
-        <h1 id="heroHeadline">Everyday Jewellery, Designed for Lasting Shine.</h1>
-        <p class="hero-text">
-          Modern silhouettes with an 18K gold-tone PVD finish designed for daily wear. Explore pieces ready to ship across India.
+      <div class="hero-copy hero-entrance">
+        <p class="eyebrow hero-stagger hero-stagger-1">316L STAINLESS STEEL · WATERPROOF &amp; ANTI-TARNISH</p>
+        <h1 id="heroHeadline" class="hero-stagger hero-stagger-2">Everyday Elegance. Beyond Every Trend.</h1>
+        <p class="hero-text hero-stagger hero-stagger-3">
+          Discover thoughtfully selected jewellery designed to complement your everyday style.
         </p>
 
-        <div class="hero-category-pills" id="heroCategoryPills" aria-label="Browse by category"></div>
-
-        <div class="hero-actions">
-          <a class="button button-primary" href="/#shop">Browse Collection</a>
+        <div class="hero-actions hero-stagger hero-stagger-4">
+          <a class="button button-primary" href="/#shop">Explore Collection</a>
           <a class="text-link" href="/#collections">Shop by Category <span>→</span></a>
         </div>
-
-        <p class="hero-highlights">Waterproof 316L steel · Free shipping ₹799+ · Dispatches in 24h</p>
       </div>
 
-      <!-- Mobile-only Horizontal Quick Products Strip -->
-      <div class="mobile-quick-products" id="mobileQuickProducts" aria-label="Featured jewellery" style="display: none;">
-        <div class="mobile-quick-header">
-          <span class="mobile-quick-title">CURATED PIECES</span>
-          <a href="/#shop" class="mobile-quick-viewall">View all →</a>
-        </div>
-        <div class="mobile-quick-rail" id="mobileQuickRail"></div>
-      </div>
-
-      <div class="hero-showcase" id="heroShowcase">
-        <div class="hero-visual" aria-label="PANOOJA Featured Piece">
-          <picture>
-            <source id="heroPictureSource" srcset="/shell-pearl-pendant.webp" type="image/webp" />
-            <img id="heroImg" src="/shell-pearl-pendant.jpg" alt="PANOOJA Sea Shell Pearl Pendant — waterproof and anti-tarnish everyday jewellery" class="hero-image" loading="eager" fetchpriority="high" />
-          </picture>
-          <div class="hero-visual-overlay" id="heroSpotlightOverlay">
-            <div class="hero-spotlight-info">
-              <span class="hero-spotlight-cat" id="heroSpotlightCat">Pendants &amp; Chains</span>
-              <div class="hero-spotlight-title" id="heroSpotlightTitle">Sea Shell Pearl Pendant</div>
-              <div class="hero-spotlight-price" id="heroSpotlightPrice">₹539</div>
-            </div>
-            <div class="hero-spotlight-btns">
-              <a href="/product/sea-shell-pearl-pendant" class="hero-spotlight-btn hero-spotlight-btn-light quick-view-trigger" id="heroSpotlightViewBtn" data-slug="sea-shell-pearl-pendant">Quick View</a>
-              <button type="button" class="hero-spotlight-btn hero-spotlight-btn-blue" id="heroSpotlightAddBtn" style="display: none;">+ Bag</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="hero-curated-deck" id="heroCuratedDeck" aria-label="Featured pieces to browse" style="display: none;">
-          <div class="hero-deck-header">
-            <span class="hero-deck-label">IN FOCUS</span>
-            <a href="/#shop" class="hero-deck-all" id="heroDeckAllLink">View all →</a>
-          </div>
-          <div class="hero-deck-list" id="heroDeckList"></div>
-        </div>
+      <div class="hero-visual hero-mask-reveal" id="heroVisualWrap" aria-label="PANOOJA Everyday Jewellery Editorial Portrait">
+        <picture>
+          <img id="heroImg" src="/hero-editorial.jpg" alt="PANOOJA Sea Shell Pearl Pendant worn on emerald silk — waterproof and anti-tarnish everyday jewellery" class="hero-image" loading="eager" fetchpriority="high" />
+        </picture>
       </div>
     </section>
 
     <!-- 4-Item Conversion Trust Strip -->
     <section class="trust-strip" id="trustStrip">
       <div class="trust-strip-container">
-        <div class="trust-strip-item">
+        <div class="trust-strip-item reveal reveal-stagger" style="--stagger-index: 0;">
           <div class="trust-strip-icon-wrap">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2.25c-5.385 0-9.75 4.365-9.75 9.75a9.75 9.75 0 0 0 16.645 6.894L12 2.25Z" /><path stroke-linecap="round" stroke-linejoin="round" d="M12 2.25v19.5" /></svg>
           </div>
@@ -228,7 +194,7 @@
             <p>Designed for long-lasting shine with proper care</p>
           </div>
         </div>
-        <div class="trust-strip-item">
+        <div class="trust-strip-item reveal reveal-stagger" style="--stagger-index: 1;">
           <div class="trust-strip-icon-wrap">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09Z" /></svg>
           </div>
@@ -237,7 +203,7 @@
             <p>316L stainless steel, generally well tolerated by sensitive skin</p>
           </div>
         </div>
-        <div class="trust-strip-item">
+        <div class="trust-strip-item reveal reveal-stagger" style="--stagger-index: 2;">
           <div class="trust-strip-icon-wrap">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 18.75a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 0 1-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m3 0h1.125c.621 0 1.125-.504 1.125-1.125V11.25l-2.25-3.375h-3.375m-6 10.875v-13.5a1.125 1.125 0 0 1 1.125-1.125h8.25a1.125 1.125 0 0 1 1.125 1.125v13.5" /></svg>
           </div>
@@ -246,7 +212,7 @@
             <p>Dispatched within 24 hours · Delivery in 2–5 business days</p>
           </div>
         </div>
-        <div class="trust-strip-item">
+        <div class="trust-strip-item reveal reveal-stagger" style="--stagger-index: 3;">
           <div class="trust-strip-icon-wrap">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z" /></svg>
           </div>
@@ -267,28 +233,26 @@
       </div>
 
       <div class="collection-grid">
-        <a href="/#shop" class="collection-card collection-card-tall reveal category-trigger" data-filter-target="earrings" hidden style="display: none;">
+        <a href="/#shop" class="collection-card collection-card-tall reveal reveal-mask category-trigger" data-filter-target="earrings" hidden style="display: none;">
           <picture>
-            <source data-fallback-srcset="/earrings.webp" type="image/webp" />
-            <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-fallback-jpg="/earrings.jpg" alt="PANOOJA Earrings Collection" class="card-image" loading="lazy" />
+            <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-fallback-jpg="/earrings-editorial.jpg" alt="PANOOJA Earrings Collection" class="card-image" loading="lazy" />
           </picture>
           <div class="collection-meta"><span>01</span><h3>Earrings</h3><p>Studs, hoops and delicate drops.</p></div>
         </a>
-        <a href="/#shop" class="collection-card reveal category-trigger" data-filter-target="rings" hidden style="display: none;">
+        <a href="/#shop" class="collection-card reveal reveal-mask category-trigger" data-filter-target="rings" hidden style="display: none;">
           <picture>
             <source data-fallback-srcset="/rings.webp" type="image/webp" />
             <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-fallback-jpg="/rings.jpg" alt="PANOOJA Rings Collection" class="card-image" loading="lazy" />
           </picture>
           <div class="collection-meta"><span>02</span><h3>Rings</h3><p>Minimal bands and modern statements.</p></div>
         </a>
-        <a href="/#shop" class="collection-card reveal category-trigger" data-filter-target="pendants" hidden style="display: none;">
+        <a href="/#shop" class="collection-card reveal reveal-mask category-trigger" data-filter-target="pendants" hidden style="display: none;">
           <picture>
-            <source data-fallback-srcset="/pendants.webp" type="image/webp" />
-            <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-fallback-jpg="/pendants.jpg" alt="PANOOJA Pendants and Chains Collection" class="card-image" loading="lazy" />
+            <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-fallback-jpg="/pendants-editorial.jpg" alt="PANOOJA Pendants and Chains Collection" class="card-image" loading="lazy" />
           </picture>
           <div class="collection-meta"><span>03</span><h3>Pendants &amp; Chains</h3><p>Layer-ready, everyday shine.</p></div>
         </a>
-        <a href="/#shop" class="collection-card collection-card-wide reveal category-trigger" data-filter-target="bracelets" hidden style="display: none;">
+        <a href="/#shop" class="collection-card collection-card-wide reveal reveal-mask category-trigger" data-filter-target="bracelets" hidden style="display: none;">
           <picture>
             <source data-fallback-srcset="/bracelets.webp" type="image/webp" />
             <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-fallback-jpg="/bracelets.jpg" alt="PANOOJA Kadas and Bracelets Collection" class="card-image" loading="lazy" />
@@ -296,6 +260,16 @@
           <div class="collection-meta"><span>04</span><h3>Kadas &amp; Bracelets</h3><p>Polished silhouettes with an elevated finish.</p></div>
         </a>
       </div>
+    </section>
+
+    <!-- Signature Collection (Distinct Editorial Angles from Live Catalog) -->
+    <section class="section signature-section" id="signatureCollection" style="display: none;">
+      <div class="section-heading reveal">
+        <p class="eyebrow">SIGNATURE COLLECTION</p>
+        <h2>Signature Pieces in Focus.</h2>
+        <p>A closer look at distinctive silhouettes crafted with 316L stainless steel and an 18K gold-tone PVD finish.</p>
+      </div>
+      <div class="signature-grid" id="signatureGrid"></div>
     </section>
 
     <!-- Live Shoppable Catalog Section -->
@@ -335,22 +309,22 @@
         <p class="promise-disclaimer">*Jewellery longevity may vary depending on usage, exposure, storage and care.</p>
         
         <div class="trust-points">
-          <div class="trust-item">
+          <div class="trust-item reveal reveal-stagger" style="--stagger-index: 0;">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="trust-icon"><path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456Z"></path></svg>
             <strong>316L stainless steel</strong>
             <p>Durable stainless steel base with an 18K gold-tone PVD finish.</p>
           </div>
-          <div class="trust-item">
+          <div class="trust-item reveal reveal-stagger" style="--stagger-index: 1;">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="trust-icon"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 18.75a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 0 1-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m3 0h1.125c.621 0 1.125-.504 1.125-1.125V11.25l-2.25-3.375h-3.375m-6 10.875v-13.5a1.125 1.125 0 0 1 1.125-1.125h8.25a1.125 1.125 0 0 1 1.125 1.125v13.5" /></svg>
             <strong>Dispatch within 24 hours</strong>
             <p>Carefully checked and dispatched from our Surat studio.</p>
           </div>
-          <div class="trust-item">
+          <div class="trust-item reveal reveal-stagger" style="--stagger-index: 2;">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="trust-icon"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75m-3-7.036A11.959 11.959 0 0 1 3.598 6 11.99 11.99 0 0 0 3 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285Z"></path></svg>
             <strong>7-day replacement for damage/defects</strong>
             <p>Covered for damaged, defective or wrong items with an unboxing video.</p>
           </div>
-          <div class="trust-item">
+          <div class="trust-item reveal reveal-stagger" style="--stagger-index: 3;">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="trust-icon"><path stroke-linecap="round" stroke-linejoin="round" d="M8.625 12a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H8.25m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H12m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 0 1-2.555-.337A5.972 5.972 0 0 1 5.41 20.97a5.969 5.969 0 0 1-.474-.065 4.48 4.48 0 0 0 .978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25Z"></path></svg>
             <strong>Real people on WhatsApp</strong>
             <p>Direct order and styling support during studio hours.</p>
@@ -359,20 +333,25 @@
       </div>
     </section>
 
-    <!-- Our Story (Present Tense) -->
+    <!-- Our Story (Editorial Scroll Storytelling) -->
     <section class="story section" id="story">
-      <div class="story-panel reveal">
-        <picture>
-          <source id="storyPictureSource" srcset="/shell-pearl-pendant.webp" type="image/webp" />
-          <img id="storyImg" src="/shell-pearl-pendant.jpg" alt="PANOOJA Sea Shell Pearl Pendant on card" class="story-image" loading="lazy" />
-        </picture>
+      <div class="story-panel" id="storyPanel">
+        <div class="story-media-wrap" id="storyMediaWrap">
+          <picture>
+            <img id="storyImg" src="/story-editorial.jpg" alt="PANOOJA Double Heart Blush Stone pendant held gently in daylight" class="story-image" loading="lazy" />
+          </picture>
+        </div>
         <div class="story-copy">
-          <p class="eyebrow">Our story</p>
-          <h2>Jewellery beyond short-term trends.</h2>
-          <p>PANOOJA combines modern styling with everyday practicality. We curate waterproof, anti-tarnish everyday jewellery made with 316L stainless steel and finished with an 18K gold-tone PVD finish — designed for long-lasting shine and everyday wear with proper care.*</p>
-          <p>Our store is officially live, delivering everyday jewellery pieces directly to your doorstep across India. Experience effortless styling designed to outshine trends.</p>
-          <div style="margin-top: 24px;">
-            <a href="/#shop" class="button button-primary">Shop All Pieces</a>
+          <div class="story-stage-heading">
+            <p class="eyebrow">OUR STORY</p>
+            <h2>Shine Beyond Trends.</h2>
+          </div>
+          <div class="story-stage-copy">
+            <p>PANOOJA brings together quiet luxury and effortless wearability. Rather than chasing fleeting fashion jewellery that loses its lustre after a single season, every curation focuses on balanced proportions, refined sparkle, and timeless silhouettes you can slip on from morning routines to evening plans.</p>
+            <p>Thoughtfully selected for modern wardrobes across India, each piece is made to feel personal, composed, and reliably ready for everyday styling.</p>
+            <div class="story-cta-wrap">
+              <a href="/#shop" class="button button-primary">Shop All Pieces</a>
+            </div>
           </div>
         </div>
       </div>
@@ -466,7 +445,7 @@
   <!-- Footer -->
   <footer>
     <div class="footer-brand">
-      <img src="/logo.png" alt="PANOOJA" class="footer-logo" loading="lazy" />
+      <img src="/panooja-logo-transparent.png" alt="PANOOJA" class="footer-logo" loading="lazy" onerror="this.onerror=null;this.src='/logo.png';" />
       <p class="footer-desc">Modern anti-tarnish and waterproof everyday jewellery designed for everyday confidence.</p>
     </div>
     <div class="footer-links">
@@ -822,8 +801,7 @@
        FLOATING WHATSAPP CHAT BUTTON
   ============================================================= -->
   <a href="https://wa.me/917984528870?text=Hi%20PANOOJA!%20I%20have%20a%20question%20about%20your%20jewellery." class="floating-whatsapp" id="floatingWhatsApp" target="_blank" rel="noopener noreferrer" aria-label="Chat with PANOOJA Stylist on WhatsApp">
-    <svg viewBox="0 0 24 24" fill="currentColor" width="28" height="28" aria-hidden="true"><path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.711 2.598 2.669-.699c.969.54 1.771.82 2.791.82 3.182 0 5.768-2.587 5.768-5.766 0-3.18-2.586-5.766-5.768-5.766zm9.969 5.766c0 5.514-4.486 10-10 10-1.802 0-3.489-.479-4.945-1.312l-5.055 1.376 1.396-4.935c-.917-1.503-1.446-3.267-1.446-5.129 0-5.514 4.486-10 10-10s10 4.486 10 10z"/></svg>
-    <span class="whatsapp-badge-pulse"></span>
+    <svg viewBox="0 0 24 24" fill="currentColor" width="24" height="24" aria-hidden="true"><path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.711 2.598 2.669-.699c.969.54 1.771.82 2.791.82 3.182 0 5.768-2.587 5.768-5.766 0-3.18-2.586-5.766-5.768-5.766zm9.969 5.766c0 5.514-4.486 10-10 10-1.802 0-3.489-.479-4.945-1.312l-5.055 1.376 1.396-4.935c-.917-1.503-1.446-3.267-1.446-5.129 0-5.514 4.486-10 10-10s10 4.486 10 10z"/></svg>
     <span class="whatsapp-tooltip">Chat with Stylist<small>Mon–Sat, 10:00 AM – 7:00 PM IST</small></span>
   </a>
 
@@ -843,8 +821,8 @@
 
   <!-- Scripts -->
   <script src="/config.js?v=3"></script>
-  <script src="/auth.js?v=4"></script>
-  <script src="/cart.js?v=11"></script>
-  <script src="/script.js?v=12"></script>
+  <script src="/auth.js?v=5"></script>
+  <script src="/cart.js?v=12"></script>
+  <script src="/script.js?v=14"></script>
 </body>
 </html>

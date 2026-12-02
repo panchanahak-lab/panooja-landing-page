@@ -296,65 +296,43 @@
                 ${currentUser.email}
               </p>
               <div class="profile-badge">
-                <span class="badge-dot" style="${currentUser.verified ? 'background: #10B981;' : 'background: #6B7280;'}"></span>
-                <span>${currentUser.verified ? 'VERIFIED GOOGLE ACCOUNT · VIP PERKS ACTIVE' : 'GUEST PROFILE (SAVED ON THIS DEVICE)'}</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="profile-perks-box">
-            <div class="perk-item">
-              <span class="perk-icon">✓</span>
-              <div>
-                <strong>Exclusive Member Offers</strong>
-                <p>Priority access to live festive &amp; WhatsApp concierge perks</p>
-              </div>
-            </div>
-            <div class="perk-item">
-              <span class="perk-icon">✓</span>
-              <div>
-                <strong>24h Dispatch &amp; Tracking</strong>
-                <p>Instant WhatsApp dispatch notifications</p>
-              </div>
-            </div>
-            <div class="perk-item">
-              <span class="perk-icon">✓</span>
-              <div>
-                <strong>Anti-Tarnish Lifetime Care</strong>
-                <p>316L waterproof jewellery guarantee</p>
+                <span class="badge-dot" style="${currentUser.verified ? 'background: #10B981;' : 'background: #59606D;'}"></span>
+                <span>${currentUser.verified ? 'VERIFIED GOOGLE ACCOUNT' : 'UNVERIFIED GUEST PROFILE (THIS DEVICE ONLY)'}</span>
               </div>
             </div>
           </div>
 
           <!-- Saved Shipping Preferences -->
           <div class="profile-shipping-section">
-            <h5 class="profile-section-title">Saved Delivery Details</h5>
+            <h5 class="profile-section-title">Saved Delivery Details (This Device)</h5>
             <form id="saveProfileShippingForm" class="profile-shipping-form" method="post" onsubmit="return false;">
-              <div class="form-group">
-                <label for="profilePhone">Phone / WhatsApp</label>
-                <input type="tel" id="profilePhone" placeholder="10-digit mobile number" value="${currentUser.phone || ''}" pattern="[0-9]{10}" />
+              <div class="profile-row-2">
+                <div class="form-group">
+                  <label for="profilePhone">Phone / WhatsApp</label>
+                  <input type="tel" id="profilePhone" placeholder="10-digit number" value="${currentUser.phone || ''}" pattern="[0-9]{10}" />
+                </div>
+                <div class="form-group">
+                  <label for="profilePincode">Pincode</label>
+                  <input type="text" id="profilePincode" placeholder="6-digit pincode" value="${currentUser.pincode || ''}" pattern="[0-9]{6}" />
+                </div>
               </div>
               <div class="form-group">
                 <label for="profileAddress">Delivery Address</label>
                 <textarea id="profileAddress" rows="2" placeholder="House/Flat No., Street, Landmark, City, State">${currentUser.address || ''}</textarea>
               </div>
-              <div class="form-group">
-                <label for="profilePincode">Pincode</label>
-                <input type="text" id="profilePincode" placeholder="6-digit pincode" value="${currentUser.pincode || ''}" pattern="[0-9]{6}" />
-              </div>
-              <button type="submit" class="button button-secondary" style="width: 100%; padding: 10px; font-size: 0.8rem; margin-top: 4px;">
-                Save Delivery Preferences
+              <button type="submit" class="button button-secondary" style="width: 100%; min-height: 44px; padding: 8px 12px; font-size: 0.78rem; margin-top: 2px;">
+                Save Delivery Details
               </button>
             </form>
           </div>
 
           <!-- Profile Actions -->
           <div class="profile-actions">
-            <button type="button" class="button button-primary" id="profileViewBagBtn" style="width: 100%;">
+            <button type="button" class="button button-primary" id="profileViewBagBtn" style="width: 100%; min-height: 44px;">
               View Shopping Bag
             </button>
-            <button type="button" class="button-signout" id="profileSignOutBtn">
-              Sign Out of Account
+            <button type="button" class="button-signout" id="profileSignOutBtn" style="min-height: 44px;">
+              Sign Out
             </button>
           </div>
         </div>
@@ -390,14 +368,14 @@
       }
 
     } else {
-      // Sign-In View
+      // Sign-In View (Compact, Scroll-Free)
       modalBody.innerHTML = `
         <div class="auth-signin-box">
           <div class="auth-intro">
             <p class="auth-eyebrow">PANOOJA CLIENT ACCESS</p>
-            <h3 class="auth-title">Sign in with Gmail</h3>
+            <h3 class="auth-title">Sign in for Faster Checkout</h3>
             <p class="auth-desc">
-              Connect with your Google account for 1-click checkout, instant VIP perks, and saved order history.
+              Use your Google account for verified 1-click checkout autofill.
             </p>
           </div>
 
@@ -406,16 +384,16 @@
             <div id="googleGsiBtnContainer" class="google-gsi-btn-slot"></div>
           </div>
 
-          <!-- Luxury Gmail 1-Click Form -->
+          <!-- Quick Device Profile Form -->
           <div class="auth-divider">
-            <span>OR ENTER GMAIL ADDRESS</span>
+            <span>OR SAVE DETAILS ON THIS DEVICE</span>
           </div>
 
           <form id="directGmailLoginForm" class="direct-gmail-form" method="post" onsubmit="return false;">
             <div class="form-group">
-              <label for="directGmailInput">Your Gmail Address</label>
+              <label for="directGmailInput">Email Address</label>
               <div class="input-with-icon">
-                <svg class="input-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
+                <svg class="input-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
                 <input 
                   type="email" 
                   id="directGmailInput" 
@@ -437,16 +415,15 @@
             </div>
 
             <button type="submit" class="button button-primary auth-submit-btn">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" style="margin-right: 8px;"><path d="M12.545,10.239v3.821h5.445c-0.712,2.315-2.647,3.972-5.445,3.972c-3.332,0-6.033-2.701-6.033-6.032s2.701-6.032,6.033-6.032c1.498,0,2.866,0.549,3.921,1.453l2.814-2.814C17.503,2.988,15.139,2,12.545,2C7.021,2,2.543,6.477,2.543,12s4.478,10,10.002,10c8.396,0,10.249-7.85,9.426-11.748L12.545,10.239z"/></svg>
-              Continue with Gmail
+              Save Guest Profile for Checkout
             </button>
+            <p class="auth-helper-note">Device convenience autofill only — not verified Google authentication.</p>
           </form>
 
-          <!-- Perks Checklist -->
+          <!-- Concise Benefits -->
           <div class="auth-perks-list">
-            <div class="perk-tag">✓ 10% Off First Purchase</div>
-            <div class="perk-tag">✓ Auto-filled Delivery Details</div>
-            <div class="perk-tag">✓ Secure &amp; Anti-Tarnish Guarantee</div>
+            <div class="perk-tag">1-Click Checkout Autofill</div>
+            <div class="perk-tag">Saved Device Address</div>
           </div>
         </div>
       `;
