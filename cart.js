@@ -477,17 +477,19 @@ function syncHomepagePromoSection() {
   if (headingEl) headingEl.textContent = featured.code === 'WELCOME10' ? 'Join our list & save on your first order.' : offerDesc;
   if (copyEl) {
     if (featured.code === 'WELCOME10') {
-      copyEl.innerHTML = 'Join our list for new drops and styling edits. Use <strong>WELCOME10</strong> for 10% off your first order above ₹500.';
+      const discountLabel = featured.discountType === 'percentage'
+        ? `${featured.discountValue}% off`
+        : featured.discountType === 'flat_inr'
+          ? `₹${Number(featured.discountValue || 0).toLocaleString('en-IN')} off`
+          : 'free shipping on';
+      copyEl.innerHTML = `Join our list for new drops and styling edits. Use <strong>${escapeCartHtml(featured.code)}</strong> for ${escapeCartHtml(discountLabel)} your first order${escapeCartHtml(minText)}.`;
     } else {
-      copyEl.innerHTML = `Join our list for new drops and styling edits. Use <strong>${escapeCartHtml(featured.code)}</strong> (${escapeCartHtml(offerDesc)}${escapeCartHtml(minText)}).`;
+      const hasMinAlready = featured.minOrderValue > 0 && /above\s*₹|\bmin\.?\s*₹/i.test(offerDesc);
+      copyEl.innerHTML = `Join our list for new drops and styling edits. Use <strong>${escapeCartHtml(featured.code)}</strong> (${escapeCartHtml(offerDesc)}${hasMinAlready ? '' : escapeCartHtml(minText)}).`;
     }
   }
   if (submitBtn && !submitBtn.disabled) {
-    submitBtn.textContent = featured.discountType === 'percentage'
-      ? `Join & Unlock ${featured.discountValue}% Off`
-      : featured.discountType === 'flat_inr'
-        ? `Join & Unlock ₹${featured.discountValue} Off`
-        : 'Join List';
+    submitBtn.textContent = 'Join List';
   }
   if (revealedCodeEl) revealedCodeEl.textContent = featured.code;
   if (revealHeadingEl) revealHeadingEl.textContent = offerDesc;
@@ -1579,16 +1581,60 @@ function showWhatsappConfirmationScreen({ inquiryRef, total, waUrl, popupBlocked
   });
 }
 
-// Generate formatted WhatsApp Order Text, validate server-side first, then launch WhatsApp safely
-async function orderViaWhatsApp(isPageCheckout = false) {
-  const details = readAndValidateCheckoutFields(isPageCheckout);
-  if (!details) return;
+// Synchronous local bag/stock/active verification prior to user-gesture WhatsApp popup
+function validateCartItemsSyncForCheckout() {
+  if (!Array.isArray(cart) || cart.length === 0) {
+    return 'Your shopping bag is empty. Please add items before checking out.';
+  }
+  if (cart.length > 50) {
+    return 'Too many distinct items in your shopping bag. Please order up to 50 items at a time.';
+  }
+  for (const item of cart) {
+    const qty = Number(item && item.quantity);
+    if (!Number.isFinite(qty) || qty < 1) {
+      return `Invalid quantity for "${(item && item.title) || 'bag item'}". Please review your shopping bag.`;
+    }
+    const catalogItem = getCatalogProductForCartItem(item);
+    const label = (catalogItem && catalogItem.name) || (item && item.title) || (item && (item.sku || item.id)) || 'This item';
+    if (catalogItem) {
+      if (catalogItem.isActive === false) {
+        return `"${label}" is no longer available. Please remove it from your bag to continue.`;
+      }
+      if (catalogItem.isOutOfStock || (catalogItem.currentStockNum !== null && catalogItem.currentStockNum <= 0)) {
+        return `"${label}" is currently out of stock. Please remove it from your bag to continue.`;
+      }
+      if (Number(catalogItem.finalPrice) < 1) {
+        return `"${label}" is currently unavailable.`;
+      }
+    }
+    const maxQty = getCartItemMaxQty(item);
+    if (maxQty <= 0) {
+      return `"${label}" is currently out of stock. Please remove it from your bag to continue.`;
+    }
+    if (Math.floor(qty) > maxQty) {
+      return `Only ${maxQty} left in stock for "${label}". Please adjust the quantity in your bag.`;
+    }
+  }
+  return '';
+}
 
-  const { name, cleanPhone, email, street, landmark, city, state, cleanPincode, fullAddress } = details;
+// Generate formatted WhatsApp Order Text, validate locally & open tab synchronously inside click gesture, then verify server-side
+async function orderViaWhatsApp(isPageCheckout = false) {
   const waBtn = isPageCheckout
     ? document.getElementById('pageCheckoutWhatsappBtn')
     : document.getElementById('checkoutWhatsappBtn');
+  if (waBtn && waBtn.disabled) return;
 
+  const details = readAndValidateCheckoutFields(isPageCheckout);
+  if (!details) return;
+
+  const localStockError = validateCartItemsSyncForCheckout();
+  if (localStockError) {
+    setCheckoutInlineMessage(localStockError, isPageCheckout, 'error');
+    return;
+  }
+
+  const { name, cleanPhone, email, street, landmark, city, state, cleanPincode, fullAddress } = details;
   const { subtotal, discountInfo, shippingFee, grandTotal } = calculateCartTotals();
   const inquiryRef = 'INQ-' + Date.now().toString(36).toUpperCase() + '-' + Math.floor(100 + Math.random() * 900);
 
@@ -1629,12 +1675,26 @@ Please confirm stock and share UPI payment details!`;
   const waUrl = `https://wa.me/${PANOOJA_WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
   const originalBtnHtml = waBtn ? waBtn.innerHTML : '';
 
+  // Open blank tab synchronously inside the user click gesture (before await fetch) so Safari/iOS does not block the popup
+  let waWin = null;
+  let popupBlocked = false;
+  try {
+    waWin = window.open('', '_blank');
+    if (!waWin || waWin.closed || typeof waWin.closed === 'undefined') {
+      popupBlocked = true;
+      waWin = null;
+    }
+  } catch (e) {
+    popupBlocked = true;
+    waWin = null;
+  }
+
   if (waBtn) {
     waBtn.disabled = true;
     waBtn.textContent = 'Checking stock & confirming...';
   }
 
-  // Await server-side stock/price/coupon check BEFORE opening WhatsApp
+  // Verify stock/price/coupon server-side, then navigate the pre-opened window or close it on 400 rejection
   try {
     const orderRes = await fetch('/api/create-order', {
       method: 'POST',
@@ -1653,6 +1713,9 @@ Please confirm stock and share UPI payment details!`;
 
     if (orderRes.status === 400) {
       const errData = await orderRes.json().catch(() => ({}));
+      try {
+        if (waWin && !waWin.closed) waWin.close();
+      } catch (closeErr) {}
       setCheckoutInlineMessage(
         errData.error || 'Please review your shopping bag items and try again.',
         isPageCheckout,
@@ -1674,17 +1737,15 @@ Please confirm stock and share UPI payment details!`;
     waBtn.innerHTML = originalBtnHtml;
   }
 
-  // Open WhatsApp safely and detect popup blocking without alert()
-  let popupBlocked = false;
-  try {
-    const waWin = window.open('', '_blank');
-    if (!waWin || waWin.closed || typeof waWin.closed === 'undefined') {
-      popupBlocked = true;
-    } else {
-      try { waWin.opener = null; } catch (err) {}
+  // Navigate pre-opened tab safely without alert(); fall back cleanly if blocked or closed
+  if (waWin && !waWin.closed) {
+    try { waWin.opener = null; } catch (err) {}
+    try {
       waWin.location.href = waUrl;
+    } catch (navErr) {
+      popupBlocked = true;
     }
-  } catch (e) {
+  } else {
     popupBlocked = true;
   }
 

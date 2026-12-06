@@ -305,8 +305,8 @@ const DEFAULT_ANNOUNCEMENT_SLIDES = [
     mobile: 'Free shipping above ₹799'
   },
   {
-    desktop: '10% off your first order · Code <strong>WELCOME10</strong>',
-    mobile: '10% off first order · <strong>WELCOME10</strong>'
+    desktop: '10% off your first order above ₹500 · Code <strong>WELCOME10</strong>',
+    mobile: '10% off ₹500+ · <strong>WELCOME10</strong>'
   },
   {
     desktop: '₹200 off orders above ₹1,499 · Code <strong>FESTIVE200</strong>',
@@ -647,13 +647,10 @@ if (newsletterForm) {
     }
 
     const originalBtnText = submitButton ? submitButton.textContent.trim() : 'Join List';
-    const featuredBeforeSubmit = (typeof window.getFeaturedPublicOffer === 'function')
-      ? window.getFeaturedPublicOffer()
-      : null;
 
     if (submitButton) {
       submitButton.disabled = true;
-      submitButton.textContent = featuredBeforeSubmit ? 'Unlocking Offer...' : 'Joining List...';
+      submitButton.textContent = 'Joining List...';
     }
     if (formMessage) {
       formMessage.classList.remove('is-success', 'is-error');
@@ -698,11 +695,14 @@ if (newsletterForm) {
           }
 
           if (formMessage) {
+            const minNote = featuredOffer.minOrderValue > 0
+              ? ` above ₹${Number(featuredOffer.minOrderValue).toLocaleString('en-IN')}`
+              : '';
             formMessage.classList.remove('is-error');
             formMessage.classList.add('is-success');
             formMessage.textContent = data.status === 'duplicate'
-              ? `Welcome back! Your code ${featuredOffer.code} is unlocked below.`
-              : `Welcome to PANOOJA! Code ${featuredOffer.code} unlocked below.`;
+              ? `You’re already on the list! Use ${featuredOffer.code}${minNote}.`
+              : `You’re on the list! Use ${featuredOffer.code}${minNote}.`;
           }
         } else {
           if (couponRevealCard) couponRevealCard.style.display = 'none';
@@ -800,7 +800,15 @@ class ProductCarousel {
     this.diffX = 0;
     this.diffY = 0;
     this.isSwiping = false;
+    this.isQuickView = Boolean(options.isQuickView);
     this.onImageClick = options.onImageClick || null;
+    this._destroyed = false;
+    this._preloadTimer = null;
+    this._preloadIdleId = null;
+    this._pendingAdvanceCancel = null;
+    this._entranceObserver = null;
+    this._slideZeroCleanups = [];
+    this._eventsController = typeof AbortController === 'function' ? new AbortController() : null;
     this._onWindowPointerUp = null;
     this._onWindowPointerCancel = null;
     this._onReducedMotionChange = null;
@@ -818,6 +826,7 @@ class ProductCarousel {
       }
       this.bindEvents();
       this.startTimer();
+      this.setupLazyPreload();
     }
   }
 
@@ -827,9 +836,15 @@ class ProductCarousel {
 
   startTimer() {
     this.stopTimer();
-    if (this.total <= 1 || this.isPaused || this.isFocusInside || this.isHovering || this.isReducedMotion()) return;
+    if (this._destroyed || this.total <= 1 || this.isPaused || this.isFocusInside || this.isHovering || this.isReducedMotion()) return;
     this.timer = setInterval(() => {
-      this.next();
+      if (this._destroyed || (this.viewport && !this.viewport.isConnected)) {
+        this.destroy();
+        return;
+      }
+      const card = this.viewport ? this.viewport.closest('.product-card') : null;
+      if (card && card.style.display === 'none') return;
+      this.next({ isAuto: true });
     }, this.intervalTime);
   }
 
@@ -843,6 +858,7 @@ class ProductCarousel {
   pause() {
     this.isPaused = true;
     this.stopTimer();
+    this.cancelPendingAutoAdvance();
   }
 
   resume() {
@@ -850,39 +866,266 @@ class ProductCarousel {
     this.startTimer();
   }
 
-  loadSlideImage(index) {
-    if (!this.track) return;
-    const slides = this.track.querySelectorAll('.carousel-slide');
+  getSlideImg(index) {
+    if (!this.track || this.total <= 0) return null;
     const safeIndex = ((index % this.total) + this.total) % this.total;
+    const slides = this.track.querySelectorAll('.carousel-slide');
     const slide = slides[safeIndex];
-    if (!slide) return;
-    const img = slide.querySelector('img[data-src]');
-    if (img) {
-      const deferredSrc = img.getAttribute('data-src');
-      if (deferredSrc) {
-        img.setAttribute('src', deferredSrc);
-        img.removeAttribute('data-src');
+    return slide ? slide.querySelector('img') : null;
+  }
+
+  loadSlideImage(index) {
+    if (this._destroyed || !this.track || this.total <= 0) return null;
+    const img = this.getSlideImg(index);
+    if (!img) return null;
+
+    const deferredSrc = img.getAttribute('data-src');
+    if (deferredSrc) {
+      img.setAttribute('src', deferredSrc);
+      img.removeAttribute('data-src');
+    }
+
+    if (img.dataset.slideDecoded !== '1' && img.dataset.slideDecodePending !== '1') {
+      const markDecoded = () => {
+        img.dataset.slideDecodePending = '0';
+        if (img.complete && img.naturalWidth > 0 && typeof img.decode === 'function') {
+          img.decode().catch(() => {}).finally(() => {
+            img.dataset.slideDecoded = '1';
+          });
+        } else {
+          img.dataset.slideDecoded = '1';
+        }
+      };
+
+      if (img.complete && img.naturalWidth > 0) {
+        markDecoded();
+      } else if (img.complete && img.naturalWidth === 0 && (!img.getAttribute('data-fallback-src') || img.dataset.fallbackApplied === '1')) {
+        img.dataset.slideFailed = '1';
+      } else {
+        img.dataset.slideDecodePending = '1';
+        img.addEventListener('load', markDecoded, { once: true });
+        img.addEventListener('error', () => {
+          if (img.getAttribute('data-fallback-src') && img.dataset.fallbackApplied !== '1') {
+            img.addEventListener('error', () => {
+              img.dataset.slideDecodePending = '0';
+              img.dataset.slideFailed = '1';
+            }, { once: true });
+          } else {
+            img.dataset.slideDecodePending = '0';
+            img.dataset.slideFailed = '1';
+          }
+        }, { once: true });
       }
+    }
+
+    return img;
+  }
+
+  isSlideImageReady(index) {
+    const img = this.getSlideImg(index);
+    if (!img) return true;
+    if (img.hasAttribute('data-src')) return false;
+    if (!img.complete) return false;
+    if (img.naturalWidth === 0) return false;
+    return true;
+  }
+
+  clearPreloadTimers() {
+    if (this._preloadTimer) {
+      clearTimeout(this._preloadTimer);
+      this._preloadTimer = null;
+    }
+    if (this._preloadIdleId !== null && typeof window.cancelIdleCallback === 'function') {
+      window.cancelIdleCallback(this._preloadIdleId);
+      this._preloadIdleId = null;
     }
   }
 
-  goTo(index) {
-    if (this.total <= 0) return;
-    // Continuous loop wrap-around: 1 -> 2 -> 3 -> 1
-    this.currentIndex = (index + this.total) % this.total;
-    this.loadSlideImage(this.currentIndex);
+  scheduleNextPreload(delayMs = 300) {
+    if (this._destroyed || this.total <= 1) return;
+    this.clearPreloadTimers();
+    const nextIdx = (this.currentIndex + 1) % this.total;
+    this._preloadTimer = setTimeout(() => {
+      this._preloadTimer = null;
+      if (this._destroyed) return;
+      const runPreload = () => {
+        this._preloadIdleId = null;
+        if (!this._destroyed) {
+          this.loadSlideImage(nextIdx);
+        }
+      };
+      if (typeof window.requestIdleCallback === 'function') {
+        this._preloadIdleId = window.requestIdleCallback(runPreload, { timeout: 600 });
+      } else {
+        runPreload();
+      }
+    }, delayMs);
+  }
+
+  setupLazyPreload() {
+    if (this._destroyed || this.total <= 1) return;
+    const scheduleAfterSlideZero = () => {
+      if (this._destroyed) return;
+      this.scheduleNextPreload(this.isQuickView ? 150 : 300);
+    };
+
+    const triggerEntrancePreload = () => {
+      if (this._destroyed) return;
+      const slide0Img = this.getSlideImg(0);
+      if (!slide0Img || (slide0Img.complete && slide0Img.naturalWidth > 0)) {
+        scheduleAfterSlideZero();
+        return;
+      }
+      let settled = false;
+      const finishWait = () => {
+        if (settled || this._destroyed) return;
+        settled = true;
+        clearTimeout(fallbackTimer);
+        scheduleAfterSlideZero();
+      };
+      const fallbackTimer = setTimeout(finishWait, 900);
+      slide0Img.addEventListener('load', finishWait, { once: true });
+      slide0Img.addEventListener('error', finishWait, { once: true });
+      this._slideZeroCleanups.push(() => {
+        settled = true;
+        clearTimeout(fallbackTimer);
+        slide0Img.removeEventListener('load', finishWait);
+        slide0Img.removeEventListener('error', finishWait);
+      });
+    };
+
+    if (!this.isQuickView && typeof IntersectionObserver === 'function') {
+      this._entranceObserver = new IntersectionObserver((entries) => {
+        if (this._destroyed) return;
+        if (entries.some(entry => entry.isIntersecting)) {
+          if (this._entranceObserver) {
+            this._entranceObserver.disconnect();
+            this._entranceObserver = null;
+          }
+          triggerEntrancePreload();
+        }
+      }, { rootMargin: '250px 0px', threshold: 0.01 });
+      this._entranceObserver.observe(this.viewport);
+    } else {
+      triggerEntrancePreload();
+    }
+  }
+
+  cancelPendingAutoAdvance() {
+    if (typeof this._pendingAdvanceCancel === 'function') {
+      this._pendingAdvanceCancel();
+      this._pendingAdvanceCancel = null;
+    }
+  }
+
+  waitForSlideReady(index, timeoutMs, onDone) {
+    const img = this.getSlideImg(index);
+    if (!img) {
+      onDone(true);
+      return null;
+    }
+
+    let settled = false;
+    let timer = null;
+    const cleanup = () => {
+      img.removeEventListener('load', onImgLoad);
+      img.removeEventListener('error', onImgError);
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const finish = (ready) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      onDone(ready);
+    };
+
+    const resolveWithDecode = () => {
+      if (settled || this._destroyed) return;
+      if (!this.isSlideImageReady(index)) {
+        finish(false);
+        return;
+      }
+      if (img.dataset.slideDecoded === '1' || typeof img.decode !== 'function') {
+        finish(true);
+        return;
+      }
+      img.decode().catch(() => {}).finally(() => {
+        img.dataset.slideDecoded = '1';
+        finish(this.isSlideImageReady(index));
+      });
+    };
+
+    const onImgLoad = () => resolveWithDecode();
+    const onImgError = () => {
+      if (img.getAttribute('data-fallback-src') && img.dataset.fallbackApplied !== '1') {
+        // Wait for fallback image load event
+        return;
+      }
+      finish(false);
+    };
+
+    if (this.isSlideImageReady(index)) {
+      resolveWithDecode();
+    } else {
+      img.addEventListener('load', onImgLoad);
+      img.addEventListener('error', onImgError);
+      timer = setTimeout(() => finish(this.isSlideImageReady(index)), timeoutMs);
+    }
+
+    return () => {
+      settled = true;
+      cleanup();
+    };
+  }
+
+  commitSlide(safeIndex) {
+    if (this._destroyed || this.total <= 0) return;
+    this.currentIndex = safeIndex;
     if (this.track) {
       this.track.style.transform = `translateX(-${this.currentIndex * 100}%)`;
     }
     this.updateDots();
+    this.scheduleNextPreload(300);
   }
 
-  next() {
-    this.goTo(this.currentIndex + 1);
+  goTo(index, options = {}) {
+    if (this._destroyed || this.total <= 0) return;
+    const isAuto = Boolean(options && options.isAuto);
+    // Continuous loop wrap-around: 1 -> 2 -> 3 -> 1
+    const safeIndex = ((index % this.total) + this.total) % this.total;
+
+    this.cancelPendingAutoAdvance();
+    const img = this.loadSlideImage(safeIndex);
+
+    if (!isAuto) {
+      this.commitSlide(safeIndex);
+      return;
+    }
+
+    if (this.isSlideImageReady(safeIndex) && (!img || img.dataset.slideDecoded === '1' || typeof img.decode !== 'function')) {
+      this.commitSlide(safeIndex);
+      return;
+    }
+
+    const originIndex = this.currentIndex;
+    this._pendingAdvanceCancel = this.waitForSlideReady(safeIndex, 1200, (ready) => {
+      this._pendingAdvanceCancel = null;
+      if (!ready || this._destroyed) return;
+      if (this.isPaused || this.isHovering || this.isFocusInside || this.isPointerDown) return;
+      if (this.currentIndex !== originIndex) return;
+      this.commitSlide(safeIndex);
+    });
   }
 
-  prev() {
-    this.goTo(this.currentIndex - 1);
+  next(options = {}) {
+    this.goTo(this.currentIndex + 1, options);
+  }
+
+  prev(options = {}) {
+    this.goTo(this.currentIndex - 1, options);
   }
 
   updateDots() {
@@ -899,21 +1142,24 @@ class ProductCarousel {
   }
 
   bindEvents() {
+    const signalOpt = this._eventsController ? { signal: this._eventsController.signal } : undefined;
+    const passiveOpt = this._eventsController ? { passive: true, signal: this._eventsController.signal } : { passive: true };
+
     // 1. Desktop Hover & Keyboard Focus: pause on mouseenter/focusin, resume on leave/focusout
     this.viewport.addEventListener('mouseenter', () => {
       this.isHovering = true;
       this.pause();
-    });
+    }, signalOpt);
     this.viewport.addEventListener('mouseleave', () => {
       this.isHovering = false;
       if (!this.isPointerDown && !this.isFocusInside) {
         this.resume();
       }
-    });
+    }, signalOpt);
     this.viewport.addEventListener('focusin', () => {
       this.isFocusInside = true;
       this.pause();
-    });
+    }, signalOpt);
     this.viewport.addEventListener('focusout', (e) => {
       if (!e.relatedTarget || !this.viewport.contains(e.relatedTarget)) {
         this.isFocusInside = false;
@@ -921,7 +1167,7 @@ class ProductCarousel {
           this.resume();
         }
       }
-    });
+    }, signalOpt);
 
     // Keyboard navigation on .carousel-viewport
     this.viewport.addEventListener('keydown', (e) => {
@@ -939,7 +1185,7 @@ class ProductCarousel {
         e.preventDefault();
         this.onImageClick(e);
       }
-    });
+    }, signalOpt);
 
     // React if user toggles OS prefers-reduced-motion live
     if (prefersReducedMotionQuery && typeof prefersReducedMotionQuery.addEventListener === 'function') {
@@ -963,7 +1209,7 @@ class ProductCarousel {
           this.goTo(targetIndex);
           this.stopTimer();
           if (!this.isPaused && !this.isHovering && !this.isFocusInside) this.startTimer();
-        });
+        }, signalOpt);
       });
     }
 
@@ -975,7 +1221,7 @@ class ProductCarousel {
         this.prev();
         this.stopTimer();
         if (!this.isPaused && !this.isHovering && !this.isFocusInside) this.startTimer();
-      });
+      }, signalOpt);
     }
     if (this.nextBtn) {
       this.nextBtn.addEventListener('click', (e) => {
@@ -984,7 +1230,7 @@ class ProductCarousel {
         this.next();
         this.stopTimer();
         if (!this.isPaused && !this.isHovering && !this.isFocusInside) this.startTimer();
-      });
+      }, signalOpt);
     }
 
     // 4. Pointer & Touch Interactions (Unified Mobile & Desktop)
@@ -1024,7 +1270,7 @@ class ProductCarousel {
       // Resume auto-slide after release buffer if not actively hovering/focused
       setTimeout(() => {
         this.isSwiping = false;
-        if (!this.isHovering && !this.isFocusInside) {
+        if (!this._destroyed && !this.isHovering && !this.isFocusInside) {
           this.resume();
         }
       }, 500);
@@ -1035,32 +1281,32 @@ class ProductCarousel {
       if (e.touches && e.touches[0]) {
         handleStart(e.touches[0].clientX, e.touches[0].clientY);
       }
-    }, { passive: true });
+    }, passiveOpt);
 
     this.viewport.addEventListener('touchmove', (e) => {
       if (e.touches && e.touches[0]) {
         handleMove(e.touches[0].clientX, e.touches[0].clientY);
       }
-    }, { passive: true });
+    }, passiveOpt);
 
     this.viewport.addEventListener('touchend', () => {
       handleEnd();
-    }, { passive: true });
+    }, passiveOpt);
 
     this.viewport.addEventListener('touchcancel', () => {
       handleEnd();
-    }, { passive: true });
+    }, passiveOpt);
 
     // Mouse / Pen drag events (desktop only; touch uses touch* handlers cleanly)
     this.viewport.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'touch' || e.button !== 0) return;
       handleStart(e.clientX, e.clientY);
-    });
+    }, signalOpt);
 
     this.viewport.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'touch' || !this.isPointerDown) return;
       handleMove(e.clientX, e.clientY);
-    });
+    }, signalOpt);
 
     this._onWindowPointerUp = (e) => {
       if (e.pointerType === 'touch') return;
@@ -1074,8 +1320,8 @@ class ProductCarousel {
         handleEnd();
       }
     };
-    window.addEventListener('pointerup', this._onWindowPointerUp);
-    window.addEventListener('pointercancel', this._onWindowPointerCancel);
+    window.addEventListener('pointerup', this._onWindowPointerUp, signalOpt);
+    window.addEventListener('pointercancel', this._onWindowPointerCancel, signalOpt);
 
     // Delegated click on image for Quick View trigger
     if (this.onImageClick) {
@@ -1087,12 +1333,27 @@ class ProductCarousel {
           return; // was swiping
         }
         this.onImageClick(e);
-      });
+      }, signalOpt);
     }
   }
 
   destroy() {
+    this._destroyed = true;
     this.stopTimer();
+    this.clearPreloadTimers();
+    this.cancelPendingAutoAdvance();
+    if (this._eventsController) {
+      this._eventsController.abort();
+      this._eventsController = null;
+    }
+    if (this._entranceObserver) {
+      this._entranceObserver.disconnect();
+      this._entranceObserver = null;
+    }
+    if (Array.isArray(this._slideZeroCleanups)) {
+      this._slideZeroCleanups.forEach(fn => { try { fn(); } catch (e) {} });
+      this._slideZeroCleanups = [];
+    }
     this.isPaused = true;
     if (this._onWindowPointerUp) {
       window.removeEventListener('pointerup', this._onWindowPointerUp);
@@ -1412,6 +1673,8 @@ function setPageMetadata(seo) {
 function restoreDefaultMetadata() {
   setDocumentH1Mode(false);
   setPageMetadata(DEFAULT_SEO);
+  const serverSchema = document.getElementById('serverProductSchema');
+  if (serverSchema) serverSchema.remove();
   const activeSchema = document.getElementById('activeProductSchema');
   if (activeSchema) activeSchema.remove();
 }
@@ -2052,7 +2315,7 @@ function parseCatalogRows(csvData) {
 
     const rawImages = extractProductImages(item, categoryKey);
     const cardImages = rawImages.map(u => optimizeDriveImageUrl(u, 600));
-    const qvImages = rawImages.map(u => optimizeDriveImageUrl(u, 1000));
+    const qvImages = rawImages.map(u => optimizeDriveImageUrl(u, 1200));
     const fallbackImg = CATEGORY_FALLBACKS[categoryKey] || CATEGORY_FALLBACKS.default;
 
     const productObj = {
@@ -2351,10 +2614,23 @@ function syncQuickViewQtyUI() {
   }
 }
 
+function normalizeQuickViewImgUrl(rawUrl) {
+  const val = String(rawUrl || '').trim();
+  if (!val || val.startsWith('data:')) return val;
+  try {
+    return new URL(val, window.location.origin).href;
+  } catch (e) {
+    return val;
+  }
+}
+
+let ssrQuickViewDismissedEarly = false;
+
 function openQuickView(skuOrSlug, updateUrl = true, triggerEl = null) {
   const product = findProductBySlugOrSku(skuOrSlug);
   if (!product) return;
 
+  ssrQuickViewDismissedEarly = false;
   const qvModal = document.getElementById('quickViewModal');
   currentQuickViewProduct = product;
   currentQuickViewQty = 1;
@@ -2403,24 +2679,65 @@ function openQuickView(skuOrSlug, updateUrl = true, triggerEl = null) {
     quickViewCarouselInstance = null;
   }
 
-  // Setup Quick View Images & Carousel (=w1000-rj high-res, deferred off-slide loading)
+  // Setup Quick View Images & Carousel (=w1200-rj high-res matching SSR product-seo.js, deferred off-slide loading)
   const images = (product.qvImages && product.qvImages.length > 0)
     ? product.qvImages
-    : [(optimizeDriveImageUrl(product.img, 1000))];
+    : [(optimizeDriveImageUrl(product.img, 1200))];
 
   if (quickViewTrackEl) {
     quickViewTrackEl.style.transform = 'translateX(0%)';
-    quickViewTrackEl.innerHTML = images.map((imgUrl, i) => {
-      const slideAlt = i === 0 ? product.imageAlt : `${product.imageAlt} - Angle ${i + 1}`;
-      const srcAttrs = i === 0
-        ? `src="${escapeHTML(imgUrl)}"`
-        : `src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-src="${escapeHTML(imgUrl)}"`;
-      return `
-      <div class="carousel-slide">
-        <img ${srcAttrs} alt="${escapeHTML(slideAlt)}" decoding="async" referrerPolicy="no-referrer" data-fallback-src="${escapeHTML(product.fallbackImg)}" />
-      </div>
-    `;
-    }).join('');
+    const primaryUrl = images[0] || product.fallbackImg;
+    const primaryAlt = product.imageAlt || product.name;
+
+    // Preserve existing/SSR slide 0 <img> when URL already matches to prevent duplicate downloads
+    while (quickViewTrackEl.children.length > 1) {
+      quickViewTrackEl.removeChild(quickViewTrackEl.lastElementChild);
+    }
+    let firstSlide = quickViewTrackEl.querySelector('.carousel-slide');
+    if (!firstSlide) {
+      firstSlide = document.createElement('div');
+      firstSlide.className = 'carousel-slide';
+      quickViewTrackEl.appendChild(firstSlide);
+    }
+    let firstImg = document.getElementById('quickViewImg') || firstSlide.querySelector('img');
+    if (!firstImg || firstImg.parentElement !== firstSlide) {
+      firstSlide.innerHTML = '';
+      firstImg = document.createElement('img');
+      firstImg.id = 'quickViewImg';
+      firstSlide.appendChild(firstImg);
+    }
+    firstImg.id = 'quickViewImg';
+    firstImg.alt = primaryAlt;
+    firstImg.decoding = 'async';
+    firstImg.referrerPolicy = 'no-referrer';
+    firstImg.setAttribute('data-fallback-src', product.fallbackImg);
+    firstImg.removeAttribute('data-src');
+
+    const currentSrcAttr = firstImg.getAttribute('src') || '';
+    const isSameUrl = Boolean(
+      currentSrcAttr &&
+      !currentSrcAttr.startsWith('data:') &&
+      (currentSrcAttr === primaryUrl || normalizeQuickViewImgUrl(currentSrcAttr) === normalizeQuickViewImgUrl(primaryUrl))
+    );
+    if (!isSameUrl) {
+      delete firstImg.dataset.fallbackApplied;
+      delete firstImg.dataset.slideDecoded;
+      delete firstImg.dataset.slideDecodePending;
+      delete firstImg.dataset.slideFailed;
+      firstImg.src = primaryUrl;
+    }
+
+    if (images.length > 1) {
+      const extraSlidesHtml = images.slice(1).map((imgUrl, offset) => {
+        const slideAlt = `${primaryAlt} - Angle ${offset + 2}`;
+        return `
+          <div class="carousel-slide">
+            <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-src="${escapeHTML(imgUrl)}" alt="${escapeHTML(slideAlt)}" decoding="async" referrerPolicy="no-referrer" data-fallback-src="${escapeHTML(product.fallbackImg)}" />
+          </div>
+        `;
+      }).join('');
+      quickViewTrackEl.insertAdjacentHTML('beforeend', extraSlidesHtml);
+    }
   }
 
   if (quickViewDotsEl) {
@@ -2535,10 +2852,18 @@ function openQuickView(skuOrSlug, updateUrl = true, triggerEl = null) {
       detailsGridEl.innerHTML = product.specs
         .map(s => `<div class="qv-detail-row"><dt>${escapeHTML(s.label)}</dt><dd>${escapeHTML(s.value)}</dd></div>`)
         .join('');
-      detailsListEl.style.display = 'block';
+      detailsListEl.hidden = false;
+      if (detailsListEl.style && detailsListEl.style.display) {
+        detailsListEl.style.display = '';
+      }
+      detailsListEl.classList.add('is-visible');
     } else {
       detailsGridEl.innerHTML = '';
-      detailsListEl.style.display = 'none';
+      detailsListEl.classList.remove('is-visible');
+      detailsListEl.hidden = true;
+      if (detailsListEl.style && detailsListEl.style.display) {
+        detailsListEl.style.display = '';
+      }
     }
   }
 
@@ -2553,6 +2878,9 @@ function openQuickView(skuOrSlug, updateUrl = true, triggerEl = null) {
 function closeQuickView(updateUrl = true, options = {}) {
   if (typeof closeImageZoom === 'function') {
     closeImageZoom({ restoreFocus: false });
+  }
+  if (!currentQuickViewProduct && document.body.classList.contains('quick-view-open')) {
+    ssrQuickViewDismissedEarly = true;
   }
   const qvModal = document.getElementById('quickViewModal');
   document.body.classList.remove('quick-view-open');
@@ -2626,6 +2954,7 @@ function showUnavailableProductNotice(slug) {
 
 // Deep linking: Open product modal if visiting a unique product URL (/product/:slug or ?product=:slug)
 function checkInitialProductDeepLink() {
+  if (ssrQuickViewDismissedEarly) return;
   const path = window.location.pathname;
   const params = new URLSearchParams(window.location.search);
   const productParam = params.get('product');
@@ -2743,7 +3072,7 @@ function updateImageZoomFrame() {
 
   const images = (currentQuickViewProduct.qvImages && currentQuickViewProduct.qvImages.length > 0)
     ? currentQuickViewProduct.qvImages
-    : [(optimizeDriveImageUrl(currentQuickViewProduct.img, 1000))];
+    : [(optimizeDriveImageUrl(currentQuickViewProduct.img, 1200))];
   const safeIdx = ((currentZoomIndex % images.length) + images.length) % images.length;
   currentZoomIndex = safeIdx;
 
@@ -3053,6 +3382,21 @@ async function hydrateHeaderCategories() {
       window.reconcileCartWithCatalog(allCatalogProductsMap);
     }
   } catch (e) {}
+}
+
+function initSsrQuickViewDialog() {
+  const qvModal = document.getElementById('quickViewModal');
+  if (!qvModal) return;
+  const isSsrOpen = document.body.classList.contains('quick-view-open') || qvModal.classList.contains('open');
+  if (isSsrOpen && typeof window.PanoojaDialog !== 'undefined') {
+    window.PanoojaDialog.open(qvModal, null, () => closeQuickView(true));
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initSsrQuickViewDialog, { once: true });
+} else {
+  initSsrQuickViewDialog();
 }
 
 // Initialize live products on DOM load, plus apply ?category= filter & header nav sync
