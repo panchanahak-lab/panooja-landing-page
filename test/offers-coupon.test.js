@@ -7,7 +7,7 @@ import {
   getPublicOffers,
   calculateOrderTotal,
   getCatalog
-} from '../api/catalog-service.js';
+} from '../api/_lib/catalog-service.js';
 
 const SAMPLE_OFFERS_CSV = [
   'Offer Code,Banner / Offer Title,Discount Type,Discount Value,Min Order Value (INR),Applies To,Start Date,End Date,Active,Live Status,Show on Website (Yes/No)',

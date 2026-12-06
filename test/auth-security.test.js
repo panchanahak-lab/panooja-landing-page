@@ -1,8 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createAppServer } from '../server.js';
+
+let server;
+let baseUrl = '';
+
+test.before(async () => {
+  server = createAppServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  baseUrl = `http://127.0.0.1:${port}`;
+});
+
+test.after(async () => {
+  if (server) {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
 
 test('Auth Security - rejects invalid or malformed Google ID tokens', async () => {
-  const res = await fetch('http://localhost:3000/api/auth/google', {
+  const res = await fetch(`${baseUrl}/api/auth/google`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ credential: 'invalid.jwt.token' })
@@ -24,7 +41,7 @@ test('Auth Security - rejects unverified or tampered Google ID tokens', async ()
   })).toString('base64url');
   const fakeToken = `${header}.${payload}.fakesig`;
 
-  const res = await fetch('http://localhost:3000/api/auth/google', {
+  const res = await fetch(`${baseUrl}/api/auth/google`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ credential: fakeToken })
@@ -36,7 +53,7 @@ test('Auth Security - rejects unverified or tampered Google ID tokens', async ()
 });
 
 test('Auth Security - marks direct email login as unverified guest profile', async () => {
-  const res = await fetch('http://localhost:3000/api/auth/google', {
+  const res = await fetch(`${baseUrl}/api/auth/google`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: 'guest@example.com', name: 'Guest User' })

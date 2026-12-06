@@ -2,7 +2,7 @@
 import crypto from 'crypto';
 import Razorpay from 'razorpay';
 import dotenv from 'dotenv';
-import { findOrder, updateOrderStatus } from './order-store.js';
+import { findOrder, updateOrderStatus } from './_lib/order-store.js';
 import {
   applyApiCorsAndHeaders,
   createRateLimiter,

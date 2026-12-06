@@ -1,8 +1,8 @@
 // api/create-order.js - Razorpay Order Creation Endpoint with Strict Server-Side Price & Stock Validation
 import Razorpay from 'razorpay';
 import dotenv from 'dotenv';
-import { calculateOrderTotal } from './catalog-service.js';
-import { saveOrder } from './order-store.js';
+import { calculateOrderTotal } from './_lib/catalog-service.js';
+import { saveOrder } from './_lib/order-store.js';
 import {
   applyApiCorsAndHeaders,
   createRateLimiter,

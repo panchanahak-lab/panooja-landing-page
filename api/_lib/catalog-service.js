@@ -1,4 +1,4 @@
-// api/catalog-service.js - Trusted Server-Side Product Catalog & Pricing Engine
+// api/_lib/catalog-service.js - Trusted Server-Side Product Catalog & Pricing Engine
 import https from 'https';
 
 const GOOGLE_SHEETS_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ1yF6fF2S8x5dH3u24uH2DNt8WOl9xZ_UTLA6JNmAWbn1XUroDBjS6M-GPXlSHLLtkSaXTllKNQz-n/pub?gid=0&single=true&output=csv';

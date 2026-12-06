@@ -1,5 +1,5 @@
 // api/sitemap.js - Dynamic XML Sitemap synced with live Google Sheets Catalog
-import { getCatalog } from './catalog-service.js';
+import { getCatalog } from './_lib/catalog-service.js';
 
 function escapeXml(unsafe) {
   return String(unsafe || '')

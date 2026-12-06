@@ -19,7 +19,7 @@ test.after(async () => {
 });
 
 test('Server Security - blocks .env and sensitive file access', async () => {
-  for (const sensitivePath of ['/.env', '/server.js', '/package.json', '/package-lock.json', '/vercel.json', '/api/catalog-service.js', '/api/order-store.js', '/lib/security.js', '/api/_lib/security.js']) {
+  for (const sensitivePath of ['/.env', '/server.js', '/package.json', '/package-lock.json', '/vercel.json', '/api/catalog-service', '/api/order-store', '/api/catalog-service.js', '/api/order-store.js', '/api/_lib/catalog-service.js', '/api/_lib/order-store.js', '/lib/security.js', '/api/_lib/security.js']) {
     const res = await fetch(`${baseUrl}${sensitivePath}`);
     assert.equal(res.status, 403, `Access to ${sensitivePath} must return 403 Forbidden`);
   }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { saveOrder, getOrder, updateOrderStatus } from '../api/order-store.js';
+import { saveOrder, getOrder, updateOrderStatus } from '../api/_lib/order-store.js';
 import createOrderHandler from '../api/create-order.js';
 
 test('Order Store - saves and retrieves an order atomically', () => {

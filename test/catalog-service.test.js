@@ -7,7 +7,7 @@ import {
   extractProductSpecs,
   normalizeCatalogImageUrl,
   parseOffersFromCSV
-} from '../api/catalog-service.js';
+} from '../api/_lib/catalog-service.js';
 
 test('Catalog Service - fetches and caches products', async () => {
   const catalog = await getCatalog();

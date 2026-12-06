@@ -2,7 +2,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { getProductBySlug } from './catalog-service.js';
+import { getProductBySlug } from './_lib/catalog-service.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -33,18 +33,19 @@ function resolveTemplatePath(filename) {
   return null;
 }
 
+function addClassToAttrs(attrs, className) {
+  if (/\bclass\s*=\s*(["'])([^"']*)\1/i.test(attrs)) {
+    return attrs.replace(/\bclass\s*=\s*(["'])([^"']*)\1/i, (m, quote, cls) => {
+      const classes = cls.split(/\s+/).filter(Boolean);
+      if (!classes.includes(className)) classes.push(className);
+      return `class=${quote}${classes.join(' ')}${quote}`;
+    });
+  }
+  return `${attrs} class="${className}"`;
+}
+
 function injectBodyQuickViewClass(html) {
-  return html.replace(/<body([^>]*)>/i, (match, attrs) => {
-    if (/\bclass\s*=\s*(["'])([^"']*)\1/i.test(attrs)) {
-      const updatedAttrs = attrs.replace(/\bclass\s*=\s*(["'])([^"']*)\1/i, (m, quote, cls) => {
-        const classes = cls.split(/\s+/).filter(Boolean);
-        if (!classes.includes('quick-view-open')) classes.push('quick-view-open');
-        return `class=${quote}${classes.join(' ')}${quote}`;
-      });
-      return `<body${updatedAttrs}>`;
-    }
-    return `<body${attrs} class="quick-view-open">`;
-  });
+  return html.replace(/<body([^>]*)>/i, (_, attrs) => `<body${addClassToAttrs(attrs, 'quick-view-open')}>`);
 }
 
 function setQuickViewModalVisible(html) {
@@ -269,7 +270,7 @@ export default async function handler(req, res) {
         const cleanedAttrs = attrs
           .replace(/\s*\bhidden\b/gi, '')
           .replace(/\s*\bstyle\s*=\s*(["'])[^"']*\1/gi, '');
-        return `<div${cleanedAttrs} style="display: block;">`;
+        return `<div${addClassToAttrs(cleanedAttrs, 'is-visible')}>`;
       }
     );
     html = html.replace(

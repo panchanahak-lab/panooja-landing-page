@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getProductBySlug, getCatalog } from '../api/catalog-service.js';
+import { getProductBySlug, getCatalog } from '../api/_lib/catalog-service.js';
 import { createAppServer } from '../server.js';
 
 let server;
@@ -85,6 +85,11 @@ test('Product SEO - server renders unique SEO tags, visible QuickView H1, and Op
   assert.ok(html.includes('"hasMerchantReturnPolicy"'), 'Schema must include hasMerchantReturnPolicy');
   assert.ok(html.includes(`<h1 id="quickViewTitle" class="quick-view-title">${firstProduct.name}</h1>`), 'Product page must render product name as H1');
   assert.ok(!html.includes('name="keywords"'), 'Homepage/product HTML must not include meta keywords tag');
+
+  if (Array.isArray(firstProduct.specs) && firstProduct.specs.length > 0) {
+    assert.match(html, /<div[^>]*\bclass="[^"]*\bis-visible\b[^"]*"[^>]*\bid="quickViewDetailsList"/i, 'SSR #quickViewDetailsList must use is-visible class when specs exist');
+    assert.doesNotMatch(html, /<div[^>]*\bid="quickViewDetailsList"[^>]*\bstyle=/i, 'SSR #quickViewDetailsList must not inject inline style attribute');
+  }
 });
 
 test('Product SEO - handles unknown or inactive product slugs with HTTP 404', async () => {

@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import crypto from 'node:crypto';
 import createOrderHandler, { buildRazorpayOrderOptions } from '../api/create-order.js';
 import verifyPaymentHandler from '../api/verify-payment.js';
-import { calculateOrderTotal, getCatalog } from '../api/catalog-service.js';
-import { saveOrder } from '../api/order-store.js';
+import earlyAccessHandler, { saveLeadLocally } from '../api/early-access.js';
+import { calculateOrderTotal, getCatalog } from '../api/_lib/catalog-service.js';
+import { saveOrder } from '../api/_lib/order-store.js';
 import { createAppServer } from '../server.js';
 
 let server;
@@ -72,8 +74,14 @@ test('Security Hardening - server enforces CSP without script unsafe-inline and 
     '/lib/security.js',
     '/api',
     '/api/_lib/security.js',
+    '/api/_lib/catalog-service.js',
+    '/api/_lib/order-store.js',
+    '/api/_lib/catalog-service',
+    '/api/_lib/order-store',
     '/api/catalog-service.js',
     '/api/order-store.js',
+    '/api/catalog-service',
+    '/api/order-store',
     '/server.js',
     '/package.json',
     '/package-lock.json',
@@ -212,4 +220,112 @@ test('Security Hardening - Razorpay order notes values are truncated to max 256 
   assert.equal(options.notes.delivery_address.length, 256);
   assert.equal(options.notes.customer_name.length, 256);
   assert.equal(options.notes.promo_code.length, 256);
+});
+
+test('Security Hardening - early-access returns 503/502 on read-only FS unless webhook succeeds', async (t) => {
+  const primaryDataDir = path.resolve('data');
+  const origMkdirSync = fs.mkdirSync;
+  const origAccessSync = fs.accessSync;
+  const origWriteFileSync = fs.writeFileSync;
+
+  const isPrimaryDataPath = (target) => {
+    const resolved = path.resolve(String(target));
+    return resolved === primaryDataDir || resolved.startsWith(primaryDataDir + path.sep);
+  };
+  const makeErofs = () => Object.assign(new Error('EROFS: read-only file system'), { code: 'EROFS' });
+
+  t.mock.method(fs, 'mkdirSync', (target, ...args) => {
+    if (isPrimaryDataPath(target)) throw makeErofs();
+    return origMkdirSync.call(fs, target, ...args);
+  });
+  t.mock.method(fs, 'accessSync', (target, ...args) => {
+    if (isPrimaryDataPath(target)) throw makeErofs();
+    return origAccessSync.call(fs, target, ...args);
+  });
+  t.mock.method(fs, 'writeFileSync', (target, ...args) => {
+    if (isPrimaryDataPath(target)) throw makeErofs();
+    return origWriteFileSync.call(fs, target, ...args);
+  });
+
+  const uniqueEmail = `readonly-${Date.now()}@example.com`;
+  const localSave = saveLeadLocally({ email: uniqueEmail, name: 'Read Only Test' });
+  assert.equal(localSave.ok, true, 'os.tmpdir() fallback should write when primary data dir is read-only');
+  assert.equal(localSave.durable, false, 'os.tmpdir() fallback must be marked non-durable');
+
+  const prevUrl = process.env.GOOGLE_APPS_SCRIPT_URL;
+  const prevSecret = process.env.FORM_SECRET;
+
+  try {
+    // 1. Read-only FS without webhook configured -> 503 (never silently return 200)
+    delete process.env.GOOGLE_APPS_SCRIPT_URL;
+    delete process.env.FORM_SECRET;
+
+    const noWebhookCtx = createMockReqRes({
+      ip: '198.51.100.81',
+      body: { email: `nohook-${Date.now()}@example.com`, name: 'Test User' }
+    });
+    await earlyAccessHandler(noWebhookCtx.req, noWebhookCtx.res);
+    assert.equal(noWebhookCtx.getState().statusCode, 503);
+    assert.equal(noWebhookCtx.getState().jsonBody.ok, false);
+    assert.equal(noWebhookCtx.getState().jsonBody.status, 'error');
+    assert.match(noWebhookCtx.getState().jsonBody.message, /temporarily unavailable/i);
+
+    // 2. Read-only FS with configured webhook that fails -> 502
+    process.env.GOOGLE_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/test-webhook/exec';
+    process.env.FORM_SECRET = 'test_form_secret';
+    t.mock.method(globalThis, 'fetch', async () => ({
+      ok: false,
+      status: 500,
+      json: async () => ({ ok: false })
+    }));
+
+    const failedWebhookCtx = createMockReqRes({
+      ip: '198.51.100.82',
+      body: { email: `badhook-${Date.now()}@example.com`, name: 'Test User' }
+    });
+    await earlyAccessHandler(failedWebhookCtx.req, failedWebhookCtx.res);
+    assert.equal(failedWebhookCtx.getState().statusCode, 502);
+    assert.equal(failedWebhookCtx.getState().jsonBody.ok, false);
+    assert.equal(failedWebhookCtx.getState().jsonBody.status, 'error');
+
+    // 3. Read-only FS with configured webhook that succeeds -> 200
+    t.mock.method(globalThis, 'fetch', async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, status: 'created' })
+    }));
+
+    const okWebhookCtx = createMockReqRes({
+      ip: '198.51.100.83',
+      body: { email: `okhook-${Date.now()}@example.com`, name: 'Test User' }
+    });
+    await earlyAccessHandler(okWebhookCtx.req, okWebhookCtx.res);
+    assert.equal(okWebhookCtx.getState().statusCode, 200);
+    assert.equal(okWebhookCtx.getState().jsonBody.ok, true);
+  } finally {
+    if (prevUrl !== undefined) process.env.GOOGLE_APPS_SCRIPT_URL = prevUrl;
+    else delete process.env.GOOGLE_APPS_SCRIPT_URL;
+    if (prevSecret !== undefined) process.env.FORM_SECRET = prevSecret;
+    else delete process.env.FORM_SECRET;
+  }
+});
+
+test('Security Hardening - early-access returns 200 when durable local data/leads.json write succeeds without webhook', async () => {
+  const prevUrl = process.env.GOOGLE_APPS_SCRIPT_URL;
+  const prevSecret = process.env.FORM_SECRET;
+  delete process.env.GOOGLE_APPS_SCRIPT_URL;
+  delete process.env.FORM_SECRET;
+
+  try {
+    const ctx = createMockReqRes({
+      ip: '198.51.100.84',
+      body: { email: `durable-${Date.now()}@example.com`, name: 'Durable Test User' }
+    });
+    await earlyAccessHandler(ctx.req, ctx.res);
+    assert.equal(ctx.getState().statusCode, 200);
+    assert.equal(ctx.getState().jsonBody.ok, true);
+  } finally {
+    if (prevUrl !== undefined) process.env.GOOGLE_APPS_SCRIPT_URL = prevUrl;
+    if (prevSecret !== undefined) process.env.FORM_SECRET = prevSecret;
+  }
 });

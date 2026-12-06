@@ -1,4 +1,4 @@
-// api/order-store.js - Persistent Server-Side Order Management Store
+// api/_lib/order-store.js - Persistent Server-Side Order Management Store
 import os from 'os';
 import fs from 'fs';
 import path from 'path';
@@ -7,7 +7,7 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PRIMARY_DATA_DIR = path.resolve(__dirname, '../data');
+const PRIMARY_DATA_DIR = path.resolve(__dirname, '../../data');
 const FALLBACK_DATA_DIR = path.join(os.tmpdir(), 'panooja-data');
 
 function resolveOrdersFile() {
