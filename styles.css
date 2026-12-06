@@ -1210,7 +1210,7 @@ h2 {
   opacity: 1;
   pointer-events: auto;
 }
-@media (hover: none) {
+@media (hover: none), (pointer: coarse), (max-width: 767px) {
   .carousel-arrow {
     opacity: 0.78;
     pointer-events: auto;
@@ -2668,6 +2668,11 @@ body:not(.quick-view-open) .quick-view-modal * {
   color: var(--muted);
   margin: -8px 0 4px;
 }
+@media (min-width: 768px) {
+  .qv-breadcrumb {
+    padding-right: 52px;
+  }
+}
 .qv-breadcrumb a {
   display: inline-flex;
   align-items: center;
@@ -2730,11 +2735,15 @@ body:not(.quick-view-open) .quick-view-modal * {
   margin: 0 0 16px;
 }
 .quick-view-details-list {
+  display: none;
   margin: 0 0 18px;
   padding: 12px 14px;
   background: var(--soft-cool-white);
   border: 1px solid var(--light-grey);
   border-radius: var(--radius-sm);
+}
+.quick-view-details-list.is-visible {
+  display: block;
 }
 .qv-details-heading {
   font-size: 0.72rem;
@@ -3437,8 +3446,19 @@ body.checkout-modal-open .checkout-modal {
   .hero-visual { margin: 0 auto; max-width: 460px; max-height: 520px; justify-self: center; min-width: 0; }
   .section-heading { margin: 0 auto 38px; text-align: center; }
   
-  .collection-grid { grid-template-columns: 1fr; }
-  .collection-card, .collection-card-tall, .collection-card-wide {
+  .collection-grid,
+  .collection-grid.collection-grid-compact,
+  .collection-grid.collection-grid-single {
+    grid-template-columns: 1fr;
+    justify-content: stretch;
+  }
+  .collection-card,
+  .collection-card-tall,
+  .collection-card-wide,
+  .collection-grid.collection-grid-compact .collection-card-tall,
+  .collection-grid.collection-grid-compact .collection-card-wide,
+  .collection-grid.collection-grid-single .collection-card-tall,
+  .collection-grid.collection-grid-single .collection-card-wide {
     min-height: 360px;
     grid-row: auto;
     grid-column: auto;
@@ -3513,11 +3533,25 @@ body.checkout-modal-open .checkout-modal {
   .hero-actions { justify-content: flex-start; gap: 16px; max-width: 100%; }
   .hero-visual { width: 100%; max-width: 100%; aspect-ratio: 4 / 5; max-height: 440px; }
 
-  .collection-grid { grid-template-columns: 1fr; }
-  .collection-card, .collection-card-tall, .collection-card-wide {
-    min-height: 300px;
+  .collection-grid,
+  .collection-grid.collection-grid-compact,
+  .collection-grid.collection-grid-single {
+    grid-template-columns: 1fr;
+    justify-content: stretch;
+  }
+  .collection-card,
+  .collection-card-tall,
+  .collection-card-wide,
+  .collection-grid.collection-grid-compact .collection-card-tall,
+  .collection-grid.collection-grid-compact .collection-card-wide,
+  .collection-grid.collection-grid-single .collection-card-tall,
+  .collection-grid.collection-grid-single .collection-card-wide {
+    min-height: 280px;
     grid-column: auto;
     grid-row: auto;
+  }
+  .collection-meta {
+    max-width: calc(100% - 76px);
   }
 
   .signature-grid,
