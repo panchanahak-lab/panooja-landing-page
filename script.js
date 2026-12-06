@@ -1,6 +1,29 @@
 // script.js - PANOOJA E-Commerce Frontend Logic & Live Catalog Integration
 
 // =============================================================
+// GLOBAL CSP-SAFE IMAGE FALLBACK HANDLER (NO INLINE onerror ATTRIBUTES)
+// =============================================================
+function applyImageFallback(img) {
+  if (!img || img.tagName !== 'IMG') return;
+  const fallback = img.getAttribute('data-fallback-src');
+  if (!fallback || img.dataset.fallbackApplied === '1') return;
+  img.dataset.fallbackApplied = '1';
+  img.src = fallback;
+}
+
+document.addEventListener('error', (event) => {
+  if (event && event.target && event.target.tagName === 'IMG') {
+    applyImageFallback(event.target);
+  }
+}, true);
+
+document.querySelectorAll('img[data-fallback-src]').forEach(img => {
+  if (img.complete && img.naturalWidth === 0) {
+    applyImageFallback(img);
+  }
+});
+
+// =============================================================
 // ANNOUNCEMENT BAR ROTATOR, DESKTOP/MOBILE HEADER & FULLSCREEN MENU
 // =============================================================
 const menuToggle = document.querySelector('.menu-toggle');
@@ -66,8 +89,8 @@ window.syncAnnouncementOfferSlides = function(publicOffers) {
   const nextSlides = DEFAULT_ANNOUNCEMENT_SLIDES.slice();
   extraOffers.forEach(o => {
     const title = o.bannerTitle || o.code;
-    const escapedCode = String(o.code).replace(/[<>&"]/g, '');
-    const escapedTitle = String(title).replace(/[<>&"]/g, '');
+    const escapedCode = escapeHTML(o.code);
+    const escapedTitle = escapeHTML(title);
     nextSlides.push({
       desktop: escapedTitle.toUpperCase().includes(escapedCode) ? escapedTitle : `${escapedTitle} · Code <strong>${escapedCode}</strong>`,
       mobile: escapedTitle.toUpperCase().includes(escapedCode) ? escapedTitle : `${escapedTitle} · <strong>${escapedCode}</strong>`
@@ -1389,7 +1412,7 @@ function renderSignatureCollection(formattedProducts = []) {
   grid.innerHTML = picks.map(({ product, imageUrl }, idx) => `
     <a href="/product/${escapeHTML(product.slug)}" class="signature-card reveal reveal-stagger quick-view-trigger" style="--stagger-index: ${idx};" data-sku="${escapeHTML(product.sku)}" data-slug="${escapeHTML(product.slug)}">
       <div class="signature-img-wrap">
-        <img src="${escapeHTML(imageUrl)}" alt="${escapeHTML(product.imageAlt)}" loading="lazy" referrerPolicy="no-referrer" onerror="if(this.src!=='${product.fallbackImg}'){this.src='${product.fallbackImg}';}" />
+        <img src="${escapeHTML(imageUrl)}" alt="${escapeHTML(product.imageAlt)}" loading="lazy" referrerPolicy="no-referrer" data-fallback-src="${escapeHTML(product.fallbackImg)}" />
       </div>
       <div class="signature-info">
         <span class="signature-category">${escapeHTML(product.category)}</span>
@@ -1662,7 +1685,7 @@ async function loadLiveProducts() {
         const slideAlt = i === 0 ? imageAlt : `${imageAlt} - Photo ${i + 1}`;
         return `
         <div class="carousel-slide">
-          <img src="${escapeHTML(imgUrl)}" alt="${escapeHTML(slideAlt)}" loading="lazy" referrerPolicy="no-referrer" onerror="if(this.src!=='${fallbackImg}'){this.src='${fallbackImg}';}" />
+          <img src="${escapeHTML(imgUrl)}" alt="${escapeHTML(slideAlt)}" loading="lazy" referrerPolicy="no-referrer" data-fallback-src="${escapeHTML(fallbackImg)}" />
         </div>
       `;
       }).join('');
@@ -1755,9 +1778,13 @@ async function loadLiveProducts() {
         <div style="font-size: 2rem; margin-bottom: 12px; color: var(--color-royal-blue, #1B69E8);" aria-hidden="true">✦</div>
         <h3 style="font-family: var(--font-heading, 'Cormorant Garamond', serif); font-size: 1.6rem; font-weight: 500; margin-bottom: 10px; color: var(--color-black, #050505);">Collection Temporarily Unavailable</h3>
         <p style="color: var(--color-charcoal, #242424); font-size: 0.95rem; line-height: 1.6; margin-bottom: 24px;">We are unable to load our live product catalogue at this moment. Please check your connection and try refreshing.</p>
-        <button type="button" class="button button-secondary" onclick="loadLiveProducts()" style="min-width: 180px;">↻ Retry Loading Collection</button>
+        <button type="button" class="button button-secondary" id="retryCatalogBtn" style="min-width: 180px;">↻ Retry Loading Collection</button>
       </div>
     `;
+    const retryBtn = document.getElementById('retryCatalogBtn');
+    if (retryBtn) {
+      retryBtn.addEventListener('click', () => loadLiveProducts());
+    }
   }
 }
 
@@ -1819,7 +1846,7 @@ function openQuickView(skuOrSlug, updateUrl = true) {
       const slideAlt = i === 0 ? product.imageAlt : `${product.imageAlt} - Angle ${i + 1}`;
       return `
       <div class="carousel-slide">
-        <img src="${escapeHTML(imgUrl)}" alt="${escapeHTML(slideAlt)}" referrerPolicy="no-referrer" onerror="if(this.src!=='${product.fallbackImg}'){this.src='${product.fallbackImg}';}" />
+        <img src="${escapeHTML(imgUrl)}" alt="${escapeHTML(slideAlt)}" referrerPolicy="no-referrer" data-fallback-src="${escapeHTML(product.fallbackImg)}" />
       </div>
     `;
     }).join('');

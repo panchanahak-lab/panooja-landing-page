@@ -1,0 +1,10 @@
+.env
+.env.*
+*.md
+README.txt
+products/README.txt
+test/
+data/
+*.tmp
+.git/
+.vscode/

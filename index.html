@@ -32,7 +32,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   
-  <link rel="stylesheet" href="/styles.css?v=18" />
+  <link rel="stylesheet" href="/styles.css?v=19" />
 
   <!-- Google Identity Services (Sign in with Google / Gmail) -->
   <meta name="google-signin-client_id" content="63300831514-5qg0db4qmdnfa5g4vkfqh339e3asriv2.apps.googleusercontent.com" />
@@ -98,7 +98,7 @@
     </nav>
 
     <a class="brand" href="/" aria-label="PANOOJA Home">
-      <img src="/panooja-logo-transparent.png" alt="PANOOJA" class="header-logo" onerror="this.onerror=null;this.src='/logo.png';" />
+      <img src="/panooja-logo-transparent.png" alt="PANOOJA" class="header-logo" data-fallback-src="/logo.png" />
     </a>
 
     <div class="header-actions">
@@ -120,7 +120,7 @@
     <div class="mobile-menu-topbar">
       <button type="button" class="mobile-menu-close" id="mobileMenuCloseBtn" aria-label="Close menu">&times;</button>
       <a class="mobile-menu-brand" href="/" aria-label="PANOOJA Home">
-        <img src="/panooja-logo-transparent.png" alt="PANOOJA" class="header-logo" onerror="this.onerror=null;this.src='/logo.png';" />
+        <img src="/panooja-logo-transparent.png" alt="PANOOJA" class="header-logo" data-fallback-src="/logo.png" />
       </a>
       <button type="button" class="mobile-menu-bag" id="mobileMenuBagBtn" aria-label="Open bag, 0 items">
         <svg class="cart-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line><path d="M16 10a4 4 0 0 1-8 0"></path></svg>
@@ -366,7 +366,7 @@
           <p id="newsletterCopy">Join our list for new drops and styling edits. Use WELCOME10 for 10% off your first order above ₹500.</p>
         </div>
         <div class="newsletter-wrap">
-          <form class="waitlist-form" id="newsletterForm" method="post" onsubmit="return false;">
+          <form class="waitlist-form" id="newsletterForm" method="post">
             <div class="form-group">
               <label class="sr-only" for="newsletterName">Name (optional)</label>
               <input id="newsletterName" name="name" type="text" autocomplete="name" placeholder="Name (optional)" />
@@ -445,7 +445,7 @@
   <!-- Footer -->
   <footer>
     <div class="footer-brand">
-      <img src="/panooja-logo-transparent.png" alt="PANOOJA" class="footer-logo" loading="lazy" onerror="this.onerror=null;this.src='/logo.png';" />
+      <img src="/panooja-logo-transparent.png" alt="PANOOJA" class="footer-logo" loading="lazy" data-fallback-src="/logo.png" />
       <p class="footer-desc">Modern anti-tarnish and waterproof everyday jewellery designed for everyday confidence.</p>
     </div>
     <div class="footer-links">
@@ -566,7 +566,7 @@
       <button class="checkout-modal-close" id="closeCheckoutModal" aria-label="Close checkout">&times;</button>
     </div>
     
-    <form id="drawerCheckoutForm" class="checkout-modal-body" method="post" onsubmit="return false;">
+    <form id="drawerCheckoutForm" class="checkout-modal-body" method="post">
       <!-- Client Login & Autofill Status -->
       <div id="checkoutClientStatus"></div>
 
@@ -821,8 +821,8 @@
 
   <!-- Scripts -->
   <script src="/config.js?v=3"></script>
-  <script src="/auth.js?v=5"></script>
-  <script src="/cart.js?v=12"></script>
-  <script src="/script.js?v=14"></script>
+  <script src="/auth.js?v=6"></script>
+  <script src="/cart.js?v=13"></script>
+  <script src="/script.js?v=15"></script>
 </body>
 </html>

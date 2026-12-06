@@ -14,18 +14,33 @@ let cachedOffers = null;
 let lastOffersCacheTime = 0;
 const CACHE_TTL_MS = 60 * 1000;
 
+function isAllowedCsvUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === 'docs.google.com' || host === 'drive.google.com' || host.endsWith('.googleusercontent.com');
+  } catch (e) {
+    return false;
+  }
+}
+
 /**
- * Fetch CSV text from Google Sheets, following redirects safely.
+ * Fetch CSV text from Google Sheets, following redirects safely only across Google hosts.
  */
 function fetchCsvText(url, redirectDepth = 0) {
   return new Promise((resolve, reject) => {
     if (redirectDepth > 5) {
       return reject(new Error('Too many redirects while fetching CSV'));
     }
+    if (!isAllowedCsvUrl(url)) {
+      return reject(new Error('Untrusted CSV host'));
+    }
     const request = https.get(url, (response) => {
       if (response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {
+        const nextUrl = new URL(response.headers.location, url).toString();
         response.resume();
-        return fetchCsvText(response.headers.location, redirectDepth + 1).then(resolve, reject);
+        return fetchCsvText(nextUrl, redirectDepth + 1).then(resolve, reject);
       }
       if (response.statusCode !== 200) {
         response.resume();
@@ -328,6 +343,13 @@ export async function calculateOrderTotal(items, promoCode = '') {
 
     if (catalogItem.isOutOfStock) {
       return { ok: false, error: `Item "${catalogItem.name}" is currently out of stock.` };
+    }
+
+    if (catalogItem.currentStock > 0 && qty > catalogItem.currentStock) {
+      return {
+        ok: false,
+        error: `Only ${catalogItem.currentStock} left in stock for "${catalogItem.name}".`
+      };
     }
 
     if (catalogItem.price < 1) {

@@ -17,6 +17,14 @@ function escapeXml(unsafe) {
     .replace(/'/g, '&apos;');
 }
 
+function serializeJsonLd(obj) {
+  return JSON.stringify(obj, null, 2)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
 export default async function handler(req, res) {
   // Extract slug from query or URL pathname
   let slug = '';
@@ -134,21 +142,21 @@ export default async function handler(req, res) {
     }
   };
 
-  // Replace Title
-  html = html.replace(/<title>.*?<\/title>/i, `<title>${escapeXml(seoTitle)}</title>`);
+  // Replace Title (function replacers prevent special $ pattern substitution)
+  html = html.replace(/<title>.*?<\/title>/i, () => `<title>${escapeXml(seoTitle)}</title>`);
 
   // Replace Meta Description
-  html = html.replace(/<meta\s+name=["']description["']\s+content=["'][^"']*["']/i, `<meta name="description" content="${escapeXml(seoDesc)}"`);
+  html = html.replace(/<meta\s+name=["']description["']\s+content=["'][^"']*["']/i, () => `<meta name="description" content="${escapeXml(seoDesc)}"`);
 
   // Ensure product page has its own <h1> (product name), visible breadcrumb, category, description, specs & price matching structured data
   const catSlugParam = product.categoryKey && product.categoryKey !== 'all' ? `/?category=${encodeURIComponent(product.categoryKey)}#shop` : '/#shop';
   const breadcrumbHtml = `<a href="/">Home</a> <span aria-hidden="true">/</span> <a href="${escapeXml(catSlugParam)}">${escapeXml(product.category)}</a> <span aria-hidden="true">/</span> <span>${escapeXml(product.name)}</span>`;
-  html = html.replace(/<nav\s+class=["']qv-breadcrumb["']\s+id=["']quickViewBreadcrumb["'][^>]*>[\s\S]*?<\/nav>/i, `<nav class="qv-breadcrumb" id="quickViewBreadcrumb" aria-label="Breadcrumb">${breadcrumbHtml}</nav>`);
-  html = html.replace(/<span\s+class=["']product-category-tag["']\s+id=["']quickViewCategory["'][^>]*>[\s\S]*?<\/span>/i, `<span class="product-category-tag" id="quickViewCategory">${escapeXml(product.category)}</span>`);
-  html = html.replace(/<h1\s+id=["']heroHeadline["'][^>]*>([\s\S]*?)<\/h1>/i, '<h2 id="heroHeadline">$1</h2>');
-  html = html.replace(/<h2\s+id=["']quickViewTitle["']\s+class=["']quick-view-title["'][^>]*>[\s\S]*?<\/h2>/i, `<h1 id="quickViewTitle" class="quick-view-title">${escapeXml(product.name)}</h1>`);
-  html = html.replace(/<span\s+class=["']product-final-price["']\s+id=["']quickViewPrice["'][^>]*>[\s\S]*?<\/span>/i, `<span class="product-final-price" id="quickViewPrice">₹${numericPrice.toLocaleString('en-IN')}</span>`);
-  html = html.replace(/<p\s+class=["']quick-view-desc["']\s+id=["']quickViewDesc["'][^>]*>[\s\S]*?<\/p>/i, `<p class="quick-view-desc" id="quickViewDesc">${escapeXml(product.popupDesc || '')}</p>`);
+  html = html.replace(/<nav\s+class=["']qv-breadcrumb["']\s+id=["']quickViewBreadcrumb["'][^>]*>[\s\S]*?<\/nav>/i, () => `<nav class="qv-breadcrumb" id="quickViewBreadcrumb" aria-label="Breadcrumb">${breadcrumbHtml}</nav>`);
+  html = html.replace(/<span\s+class=["']product-category-tag["']\s+id=["']quickViewCategory["'][^>]*>[\s\S]*?<\/span>/i, () => `<span class="product-category-tag" id="quickViewCategory">${escapeXml(product.category)}</span>`);
+  html = html.replace(/<h1\s+id=["']heroHeadline["'][^>]*>([\s\S]*?)<\/h1>/i, (_, inner) => `<h2 id="heroHeadline">${inner}</h2>`);
+  html = html.replace(/<h2\s+id=["']quickViewTitle["']\s+class=["']quick-view-title["'][^>]*>[\s\S]*?<\/h2>/i, () => `<h1 id="quickViewTitle" class="quick-view-title">${escapeXml(product.name)}</h1>`);
+  html = html.replace(/<span\s+class=["']product-final-price["']\s+id=["']quickViewPrice["'][^>]*>[\s\S]*?<\/span>/i, () => `<span class="product-final-price" id="quickViewPrice">₹${numericPrice.toLocaleString('en-IN')}</span>`);
+  html = html.replace(/<p\s+class=["']quick-view-desc["']\s+id=["']quickViewDesc["'][^>]*>[\s\S]*?<\/p>/i, () => `<p class="quick-view-desc" id="quickViewDesc">${escapeXml(product.popupDesc || '')}</p>`);
 
   if (Array.isArray(product.specs) && product.specs.length > 0) {
     const specsRowsHtml = product.specs
@@ -156,34 +164,35 @@ export default async function handler(req, res) {
       .join('');
     html = html.replace(
       /<div\s+class=["']quick-view-details-list["']\s+id=["']quickViewDetailsList["']\s+style=["'][^"']*["']>/i,
-      '<div class="quick-view-details-list" id="quickViewDetailsList" style="display: block;">'
+      () => '<div class="quick-view-details-list" id="quickViewDetailsList" style="display: block;">'
     );
     html = html.replace(
       /<dl\s+class=["']qv-details-grid["']\s+id=["']quickViewDetailsGrid["'][^>]*>[\s\S]*?<\/dl>/i,
-      `<dl class="qv-details-grid" id="quickViewDetailsGrid">${specsRowsHtml}</dl>`
+      () => `<dl class="qv-details-grid" id="quickViewDetailsGrid">${specsRowsHtml}</dl>`
     );
   }
 
   // Replace Canonical Link
-  html = html.replace(/<link\s+rel=["']canonical["']\s+href=["'][^"']*["']/i, `<link rel="canonical" href="${escapeXml(productUrl)}"`);
+  html = html.replace(/<link\s+rel=["']canonical["']\s+href=["'][^"']*["']/i, () => `<link rel="canonical" href="${escapeXml(productUrl)}"`);
 
   // Replace Open Graph Tags
-  html = html.replace(/<meta\s+property=["']og:title["']\s+content=["'][^"']*["']/i, `<meta property="og:title" content="${escapeXml(seoTitle)}"`);
-  html = html.replace(/<meta\s+property=["']og:description["']\s+content=["'][^"']*["']/i, `<meta property="og:description" content="${escapeXml(seoDesc)}"`);
-  html = html.replace(/<meta\s+property=["']og:image["']\s+content=["'][^"']*["']/i, `<meta property="og:image" content="${escapeXml(firstImage)}"`);
-  html = html.replace(/<meta\s+property=["']og:url["']\s+content=["'][^"']*["']/i, `<meta property="og:url" content="${escapeXml(productUrl)}"`);
-  html = html.replace(/<meta\s+property=["']og:type["']\s+content=["'][^"']*["']/i, `<meta property="og:type" content="product"`);
+  html = html.replace(/<meta\s+property=["']og:title["']\s+content=["'][^"']*["']/i, () => `<meta property="og:title" content="${escapeXml(seoTitle)}"`);
+  html = html.replace(/<meta\s+property=["']og:description["']\s+content=["'][^"']*["']/i, () => `<meta property="og:description" content="${escapeXml(seoDesc)}"`);
+  html = html.replace(/<meta\s+property=["']og:image["']\s+content=["'][^"']*["']/i, () => `<meta property="og:image" content="${escapeXml(firstImage)}"`);
+  html = html.replace(/<meta\s+property=["']og:url["']\s+content=["'][^"']*["']/i, () => `<meta property="og:url" content="${escapeXml(productUrl)}"`);
+  html = html.replace(/<meta\s+property=["']og:type["']\s+content=["'][^"']*["']/i, () => `<meta property="og:type" content="product"`);
 
   // Replace Twitter Cards
-  html = html.replace(/<meta\s+name=["']twitter:title["']\s+content=["'][^"']*["']/i, `<meta name="twitter:title" content="${escapeXml(seoTitle)}"`);
-  html = html.replace(/<meta\s+name=["']twitter:description["']\s+content=["'][^"']*["']/i, `<meta name="twitter:description" content="${escapeXml(seoDesc)}"`);
-  html = html.replace(/<meta\s+name=["']twitter:image["']\s+content=["'][^"']*["']/i, `<meta name="twitter:image" content="${escapeXml(firstImage)}"`);
+  html = html.replace(/<meta\s+name=["']twitter:title["']\s+content=["'][^"']*["']/i, () => `<meta name="twitter:title" content="${escapeXml(seoTitle)}"`);
+  html = html.replace(/<meta\s+name=["']twitter:description["']\s+content=["'][^"']*["']/i, () => `<meta name="twitter:description" content="${escapeXml(seoDesc)}"`);
+  html = html.replace(/<meta\s+name=["']twitter:image["']\s+content=["'][^"']*["']/i, () => `<meta name="twitter:image" content="${escapeXml(firstImage)}"`);
 
   // Inject individual Product Schema into <head>
-  const schemaScript = `\n  <!-- Server-Rendered Individual Product Schema -->\n  <script type="application/ld+json" id="serverProductSchema">\n  ${JSON.stringify(productSchema, null, 2)}\n  </script>`;
-  html = html.replace('</head>', `${schemaScript}\n</head>`);
+  const schemaScript = `\n  <!-- Server-Rendered Individual Product Schema -->\n  <script type="application/ld+json" id="serverProductSchema">\n  ${serializeJsonLd(productSchema)}\n  </script>`;
+  html = html.replace('</head>', () => `${schemaScript}\n</head>`);
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300');
   if (typeof res.status === 'function') res.status(200);
   else res.statusCode = 200;

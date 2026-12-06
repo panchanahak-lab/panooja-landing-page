@@ -72,8 +72,30 @@ function syncPaymentModeUI() {
   }
 }
 
-let cart = JSON.parse(localStorage.getItem('panooja_cart')) || [];
-let appliedCoupon = localStorage.getItem('panooja_coupon') || null;
+function sanitizeCartImgUrl(url) {
+  const val = String(url || '').trim();
+  if (!val) return '/shell-pearl-pendant.webp';
+  if (val.startsWith('/') && !val.startsWith('//')) return val;
+  try {
+    const parsed = new URL(val);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.toString();
+  } catch (e) {}
+  return '/shell-pearl-pendant.webp';
+}
+
+function loadSafeStoredCart() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('panooja_cart'));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+let cart = loadSafeStoredCart();
+let appliedCoupon = (() => {
+  try { return localStorage.getItem('panooja_coupon') || null; } catch (e) { return null; }
+})();
 let liveOffersMap = new Map();
 let liveOffersLoaded = false;
 let offersFetchPromise = null;
@@ -550,23 +572,28 @@ function renderCartDrawer() {
   if (emptyState) emptyState.style.display = 'none';
   if (footer) footer.style.display = 'block';
 
-  // Render Items
+  // Render Items (HTML-escaped to prevent DOM injection from stored cart state)
   itemsContainer.innerHTML = '';
   cart.forEach(item => {
+    const safeImg = escapeCartHtml(sanitizeCartImgUrl(item.img));
+    const safeTitle = escapeCartHtml(item.title || 'PANOOJA Jewellery');
+    const safeId = escapeCartHtml(item.id || '');
+    const safePrice = Number(item.price || 0);
+    const safeQty = Math.max(1, parseInt(item.quantity, 10) || 1);
     const itemEl = document.createElement('div');
     itemEl.className = 'drawer-item';
     itemEl.innerHTML = `
-      <img src="${item.img}" alt="${item.title}" class="drawer-item-img" referrerPolicy="no-referrer" />
+      <img src="${safeImg}" alt="${safeTitle}" class="drawer-item-img" referrerPolicy="no-referrer" />
       <div class="drawer-item-info">
-        <h4 class="drawer-item-title">${item.title}</h4>
-        <div class="drawer-item-price">₹${item.price.toLocaleString('en-IN')}</div>
+        <h4 class="drawer-item-title">${safeTitle}</h4>
+        <div class="drawer-item-price">₹${safePrice.toLocaleString('en-IN')}</div>
         <div class="drawer-item-controls">
           <div class="drawer-qty-group">
-            <button type="button" class="drawer-qty-btn" data-action="minus" data-id="${item.id}" aria-label="Decrease quantity">−</button>
-            <span class="drawer-qty-val">${item.quantity}</span>
-            <button type="button" class="drawer-qty-btn" data-action="plus" data-id="${item.id}" aria-label="Increase quantity">+</button>
+            <button type="button" class="drawer-qty-btn" data-action="minus" data-id="${safeId}" aria-label="Decrease quantity">−</button>
+            <span class="drawer-qty-val">${safeQty}</span>
+            <button type="button" class="drawer-qty-btn" data-action="plus" data-id="${safeId}" aria-label="Increase quantity">+</button>
           </div>
-          <button type="button" class="drawer-remove-btn" data-id="${item.id}">Remove</button>
+          <button type="button" class="drawer-remove-btn" data-id="${safeId}">Remove</button>
         </div>
       </div>
     `;
@@ -1353,10 +1380,10 @@ function showPaymentSuccessDialog(details) {
       <p style="font-size: 0.95rem; color: #242424; margin: 0 0 20px; line-height: 1.5;">Thank you for shopping with PANOOJA. Your order has been placed and will be dispatched within 24 hours.</p>
       
       <div style="background: #F5F6F8; border: 1px solid #D9DEE7; border-radius: 6px; padding: 16px; text-align: left; font-size: 0.85rem; margin-bottom: 24px; line-height: 1.8; color: #242424;">
-        <div><strong>Order ID:</strong> ${details.orderId}</div>
-        <div><strong>Payment ID:</strong> ${details.paymentId}</div>
-        <div><strong>Amount Paid:</strong> ₹${details.amount.toLocaleString('en-IN')}</div>
-        <div><strong>Customer:</strong> ${details.name} (${details.phone})</div>
+        <div><strong>Order ID:</strong> ${escapeCartHtml(details.orderId)}</div>
+        <div><strong>Payment ID:</strong> ${escapeCartHtml(details.paymentId)}</div>
+        <div><strong>Amount Paid:</strong> ₹${Number(details.amount || 0).toLocaleString('en-IN')}</div>
+        <div><strong>Customer:</strong> ${escapeCartHtml(details.name)} (${escapeCartHtml(details.phone)})</div>
       </div>
 
       <button type="button" class="button button-primary" id="successModalCloseBtn" style="width: 100%;">
@@ -1516,7 +1543,28 @@ document.addEventListener('DOMContentLoaded', () => {
     checkoutBackdrop.addEventListener('click', closeCheckoutModal);
   }
 
-  // Checkout Actions: WhatsApp & Online
+  // Prevent native form submission on drawer & standalone checkout forms
+  const drawerCheckoutForm = document.getElementById('drawerCheckoutForm');
+  if (drawerCheckoutForm) {
+    drawerCheckoutForm.addEventListener('submit', (e) => e.preventDefault());
+  }
+  const pageCheckoutForm = document.getElementById('pageCheckoutForm');
+  if (pageCheckoutForm) {
+    pageCheckoutForm.addEventListener('submit', (e) => e.preventDefault());
+  }
+
+  // Wire up page-level checkout summary & actions directly (avoids inline scripts in checkout.html)
+  renderPageCheckout();
+  const pageCheckoutWhatsappBtn = document.getElementById('pageCheckoutWhatsappBtn');
+  if (pageCheckoutWhatsappBtn) {
+    pageCheckoutWhatsappBtn.addEventListener('click', () => orderViaWhatsApp(true));
+  }
+  const pageCheckoutOnlineBtn = document.getElementById('pageCheckoutOnlineBtn');
+  if (pageCheckoutOnlineBtn) {
+    pageCheckoutOnlineBtn.addEventListener('click', () => payWithRazorpay(true));
+  }
+
+  // Checkout Actions: WhatsApp & Online (Modal)
   const checkoutWhatsappBtn = document.getElementById('checkoutWhatsappBtn');
   if (checkoutWhatsappBtn) {
     checkoutWhatsappBtn.addEventListener('click', () => orderViaWhatsApp(false));
@@ -1563,21 +1611,26 @@ document.addEventListener('DOMContentLoaded', () => {
 
       let total = 0;
       cart.forEach(item => {
-        total += item.price * item.quantity;
+        const safePrice = Number(item.price || 0);
+        const safeQty = Math.max(1, parseInt(item.quantity, 10) || 1);
+        const safeImg = escapeCartHtml(sanitizeCartImgUrl(item.img));
+        const safeTitle = escapeCartHtml(item.title || 'PANOOJA Jewellery');
+        const safeId = escapeCartHtml(item.id || '');
+        total += safePrice * safeQty;
         const itemEl = document.createElement('div');
         itemEl.className = 'cart-item';
         itemEl.innerHTML = `
-          <img src="${item.img}" alt="${item.title}" referrerPolicy="no-referrer" style="width: 80px; height: 100px; object-fit: cover; border-radius: 4px;">
+          <img src="${safeImg}" alt="${safeTitle}" referrerPolicy="no-referrer" style="width: 80px; height: 100px; object-fit: cover; border-radius: 4px;">
           <div style="flex: 1;">
-            <h4 style="margin: 0; color: var(--black); font-family: var(--font-serif); font-size: 1.2rem;">${item.title}</h4>
-            <p style="margin: 5px 0; color: var(--charcoal); font-weight: 600;">₹${item.price.toLocaleString('en-IN')}</p>
+            <h4 style="margin: 0; color: var(--black); font-family: var(--font-serif); font-size: 1.2rem;">${safeTitle}</h4>
+            <p style="margin: 5px 0; color: var(--charcoal); font-weight: 600;">₹${safePrice.toLocaleString('en-IN')}</p>
           </div>
           <div style="display: flex; align-items: center; gap: 8px;">
-            <button class="qty-btn" data-action="minus" data-id="${item.id}" style="min-width: 44px; min-height: 44px; padding: 4px 10px; border: 1px solid var(--light-grey); background: var(--soft-cool-white); cursor: pointer;">-</button>
-            <span>${item.quantity}</span>
-            <button class="qty-btn" data-action="plus" data-id="${item.id}" style="min-width: 44px; min-height: 44px; padding: 4px 10px; border: 1px solid var(--light-grey); background: var(--soft-cool-white); cursor: pointer;">+</button>
+            <button class="qty-btn" data-action="minus" data-id="${safeId}" style="min-width: 44px; min-height: 44px; padding: 4px 10px; border: 1px solid var(--light-grey); background: var(--soft-cool-white); cursor: pointer;">-</button>
+            <span>${safeQty}</span>
+            <button class="qty-btn" data-action="plus" data-id="${safeId}" style="min-width: 44px; min-height: 44px; padding: 4px 10px; border: 1px solid var(--light-grey); background: var(--soft-cool-white); cursor: pointer;">+</button>
           </div>
-          <button class="remove-btn" data-id="${item.id}" style="min-height: 44px; padding: 0 8px; border: none; background: transparent; color: #DC2626; cursor: pointer; text-decoration: underline;">Remove</button>
+          <button class="remove-btn" data-id="${safeId}" style="min-height: 44px; padding: 0 8px; border: none; background: transparent; color: #DC2626; cursor: pointer; text-decoration: underline;">Remove</button>
         `;
         legacyCartContainer.appendChild(itemEl);
       });

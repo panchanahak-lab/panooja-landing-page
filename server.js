@@ -11,6 +11,7 @@ import earlyAccessHandler from './api/early-access.js';
 import googleAuthHandler from './api/auth/google.js';
 import productSeoHandler from './api/product-seo.js';
 import sitemapHandler from './api/sitemap.js';
+import { applyStaticSecurityHeaders } from './lib/security.js';
 
 dotenv.config();
 
@@ -39,9 +40,7 @@ const MAX_BODY_SIZE = 1 * 1024 * 1024; // 1MB payload limit
 // Helper to adapt Node http request & response to Vercel/Express-like handler
 function adaptReqRes(req, res, handler) {
   // Set standard security headers on all responses
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  applyStaticSecurityHeaders(res);
 
   let bodyData = '';
   let bodyLength = 0;
@@ -106,9 +105,7 @@ function adaptReqRes(req, res, handler) {
 
 const server = http.createServer((req, res) => {
   // Global security headers
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  applyStaticSecurityHeaders(res);
 
   const [pathname] = req.url.split('?');
 
@@ -139,16 +136,26 @@ const server = http.createServer((req, res) => {
     return adaptReqRes(req, res, sitemapHandler);
   }
 
-  // Security Check: Block sensitive files (.env, .git, data, node_modules)
+  // Security Check: Block sensitive & non-public files (.env, .git, data, node_modules, lib, test, docs)
   const normalizedPath = path.normalize(pathname).replace(/^(\.\.[\/\\])+/, '');
+  const lowerNormalized = normalizedPath.toLowerCase();
   if (
     normalizedPath.includes('..') ||
     /(^|[\\/])\./.test(normalizedPath) ||
-    normalizedPath.toLowerCase().includes('.env') ||
-    normalizedPath.startsWith('/data') ||
-    normalizedPath.startsWith('\\data') ||
-    normalizedPath.startsWith('/node_modules') ||
-    normalizedPath.startsWith('\\node_modules')
+    lowerNormalized.includes('.env') ||
+    lowerNormalized.startsWith('/data') ||
+    lowerNormalized.startsWith('\\data') ||
+    lowerNormalized.startsWith('/lib') ||
+    lowerNormalized.startsWith('\\lib') ||
+    lowerNormalized.startsWith('/test') ||
+    lowerNormalized.startsWith('\\test') ||
+    lowerNormalized.startsWith('/node_modules') ||
+    lowerNormalized.startsWith('\\node_modules') ||
+    lowerNormalized.endsWith('.md') ||
+    lowerNormalized === '/readme.txt' ||
+    lowerNormalized === '\\readme.txt' ||
+    lowerNormalized === '/products/readme.txt' ||
+    lowerNormalized === '\\products\\readme.txt'
   ) {
     res.writeHead(403, { 'Content-Type': 'text/plain' });
     res.end('403 Forbidden: Access Denied');

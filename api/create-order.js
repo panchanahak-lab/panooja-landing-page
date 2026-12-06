@@ -1,16 +1,26 @@
-// api/create-order.js - Razorpay Order Creation Endpoint with Server-Side Price Calculation
+// api/create-order.js - Razorpay Order Creation Endpoint with Strict Server-Side Price & Stock Validation
 import Razorpay from 'razorpay';
 import dotenv from 'dotenv';
 import { calculateOrderTotal } from './catalog-service.js';
 import { saveOrder } from './order-store.js';
+import {
+  applyApiCorsAndHeaders,
+  createRateLimiter,
+  getClientIp,
+  sanitizePlainText
+} from '../lib/security.js';
 
 dotenv.config();
 
+const checkOrderRateLimit = createRateLimiter({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  maxRequests: 15
+});
+
 export default async function handler(req, res) {
-  // CORS Headers
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (!applyApiCorsAndHeaders(req, res, 'POST, OPTIONS')) {
+    return;
+  }
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
@@ -18,6 +28,14 @@ export default async function handler(req, res) {
 
   if (req.method !== 'POST') {
     return res.status(405).json({ ok: false, error: 'Method Not Allowed' });
+  }
+
+  const clientIp = getClientIp(req);
+  if (!checkOrderRateLimit(clientIp)) {
+    return res.status(429).json({
+      ok: false,
+      error: 'Too many order requests. Please wait a few minutes and try again.'
+    });
   }
 
   try {
@@ -30,7 +48,7 @@ export default async function handler(req, res) {
         return res.status(400).json({ ok: false, error: 'Invalid JSON request body' });
       }
     }
-    body = body || {};
+    body = (body && typeof body === 'object' && !Array.isArray(body)) ? body : {};
 
     const isWhatsappInquiry = body.order_channel === 'whatsapp' || body.inquiry_only === true;
     const key_id = process.env.RAZORPAY_KEY_ID;
@@ -44,29 +62,24 @@ export default async function handler(req, res) {
       });
     }
 
-    let amountInPaise;
-    let calculation = null;
-
-    // Secure Server-Side Calculation: Browser cannot dictate price if items are passed
-    if (Array.isArray(body.items) && body.items.length > 0) {
-      calculation = await calculateOrderTotal(body.items, body.promo_code);
-      if (!calculation.ok) {
-        return res.status(400).json({
-          ok: false,
-          error: calculation.error || 'Failed to calculate order total from trusted catalogue.'
-        });
-      }
-      amountInPaise = calculation.amountInPaise;
-    } else if (typeof body.amount_in_rupees !== 'undefined') {
-      amountInPaise = Math.round(Number(body.amount_in_rupees) * 100);
-    } else if (typeof body.amount !== 'undefined') {
-      amountInPaise = Math.round(Number(body.amount));
-    } else {
+    // Strict Server-Side Calculation Only: Never allow raw client-supplied amount bypasses
+    if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 50) {
       return res.status(400).json({
         ok: false,
-        error: 'Shopping bag items are required to create an order.'
+        error: 'Valid shopping bag items are required to create an order.'
       });
     }
+
+    const promoInput = sanitizePlainText(body.promo_code, 40);
+    const calculation = await calculateOrderTotal(body.items, promoInput);
+    if (!calculation.ok) {
+      return res.status(400).json({
+        ok: false,
+        error: calculation.error || 'Failed to calculate order total from trusted catalogue.'
+      });
+    }
+
+    const amountInPaise = calculation.amountInPaise;
 
     // Minimum order amount requirement: 100 paise (₹1)
     if (!amountInPaise || isNaN(amountInPaise) || amountInPaise < 100) {
@@ -77,19 +90,20 @@ export default async function handler(req, res) {
     }
 
     const currency = 'INR';
-    const receipt = body.receipt || `rcpt_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-    const customerName = (body.customer_name || '').trim();
-    const customerPhone = (body.customer_phone || '').trim();
-    const customerEmail = (body.customer_email || '').trim();
-    const deliveryAddress = (body.delivery_address || '').trim();
+    const rawReceipt = sanitizePlainText(body.receipt, 40).replace(/[^a-zA-Z0-9_-]/g, '');
+    const receipt = rawReceipt || `rcpt_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    const customerName = sanitizePlainText(body.customer_name, 120);
+    const customerPhone = sanitizePlainText(body.customer_phone, 20);
+    const customerEmail = sanitizePlainText(body.customer_email, 254).toLowerCase();
+    const deliveryAddress = sanitizePlainText(body.delivery_address, 500);
 
     // Save WhatsApp inquiry cleanly without requiring Razorpay keys or API call
     if (isWhatsappInquiry) {
-      const itemsList = calculation ? calculation.items : [];
-      const subtotalVal = calculation ? calculation.subtotal : Math.round(amountInPaise / 100);
-      const discountVal = calculation ? calculation.discount : 0;
-      const shippingVal = calculation ? calculation.shippingFee : 0;
-      const promoVal = calculation ? calculation.promoCode : (body.promo_code || '');
+      const itemsList = calculation.items;
+      const subtotalVal = calculation.subtotal;
+      const discountVal = calculation.discount;
+      const shippingVal = calculation.shippingFee;
+      const promoVal = calculation.promoCode || '';
 
       try {
         saveOrder({
@@ -159,12 +173,12 @@ export default async function handler(req, res) {
         amount: amountInPaise,
         currency,
         forwarded_to_sheet: forwardedToSheet,
-        calculation: calculation ? {
+        calculation: {
           subtotal: calculation.subtotal,
           discount: calculation.discount,
           shippingFee: calculation.shippingFee,
           grandTotal: calculation.grandTotal
-        } : null
+        }
       });
     }
 
@@ -182,7 +196,7 @@ export default async function handler(req, res) {
         customer_phone: customerPhone,
         customer_email: customerEmail,
         delivery_address: deliveryAddress,
-        promo_code: calculation ? calculation.promoCode : (body.promo_code || '')
+        promo_code: calculation.promoCode || ''
       }
     };
 
@@ -201,10 +215,10 @@ export default async function handler(req, res) {
         email: customerEmail,
         address: deliveryAddress
       },
-      items: calculation ? calculation.items : [],
-      subtotal: calculation ? calculation.subtotal : Math.round(order.amount / 100),
-      discount: calculation ? calculation.discount : 0,
-      promo_code: calculation ? calculation.promoCode : (body.promo_code || '')
+      items: calculation.items,
+      subtotal: calculation.subtotal,
+      discount: calculation.discount,
+      promo_code: calculation.promoCode || ''
     });
 
     return res.status(200).json({
@@ -213,12 +227,12 @@ export default async function handler(req, res) {
       amount: order.amount,
       currency: order.currency,
       key_id: key_id,
-      calculation: calculation ? {
+      calculation: {
         subtotal: calculation.subtotal,
         discount: calculation.discount,
         shippingFee: calculation.shippingFee,
         grandTotal: calculation.grandTotal
-      } : null
+      }
     });
 
   } catch (error) {
@@ -226,13 +240,15 @@ export default async function handler(req, res) {
     if (error.statusCode === 401 || (error.error && error.error.code === 'BAD_REQUEST_ERROR' && error.statusCode === 401)) {
       return res.status(401).json({
         ok: false,
-        error: 'Authentication failed with Razorpay API.'
+        error: 'Authentication failed with payment gateway.'
       });
     }
-    const statusCode = error.statusCode || 500;
+    const statusCode = (error.statusCode >= 400 && error.statusCode < 500) ? error.statusCode : 500;
     return res.status(statusCode).json({
       ok: false,
-      error: error.description || error.message || 'Failed to create Razorpay order.'
+      error: statusCode < 500
+        ? 'Unable to create order with the provided details.'
+        : 'Unable to initialize order right now. Please try again.'
     });
   }
 }

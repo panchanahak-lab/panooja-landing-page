@@ -1,14 +1,24 @@
 // api/auth/google.js - Backend Google Auth Verification Endpoint
 import https from 'https';
 import dotenv from 'dotenv';
+import {
+  applyApiCorsAndHeaders,
+  createRateLimiter,
+  getClientIp,
+  sanitizePlainText
+} from '../../lib/security.js';
 
 dotenv.config();
 
+const checkAuthRateLimit = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 25
+});
+
 export default async function handler(req, res) {
-  // CORS
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (!applyApiCorsAndHeaders(req, res, 'POST, OPTIONS')) {
+    return;
+  }
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
@@ -16,6 +26,10 @@ export default async function handler(req, res) {
 
   if (req.method !== 'POST') {
     return res.status(405).json({ ok: false, error: 'Method Not Allowed' });
+  }
+
+  if (!checkAuthRateLimit(getClientIp(req))) {
+    return res.status(429).json({ ok: false, error: 'Too many authentication attempts. Please try again shortly.' });
   }
 
   try {
@@ -27,9 +41,11 @@ export default async function handler(req, res) {
         return res.status(400).json({ ok: false, error: 'Invalid JSON body' });
       }
     }
-    body = body || {};
+    body = (body && typeof body === 'object' && !Array.isArray(body)) ? body : {};
 
-    const { credential, email, name, picture } = body;
+    const credential = typeof body.credential === 'string' ? body.credential.trim() : '';
+    const email = typeof body.email === 'string' ? body.email.trim() : '';
+    const name = sanitizePlainText(body.name, 80);
 
     // If Google OAuth JWT credential was passed, verify via Google's tokeninfo API
     if (credential) {
@@ -108,17 +124,19 @@ export default async function handler(req, res) {
       }
     }
 
-    // Direct email entry: Clearly marked as unverified guest profile for local device convenience
-    if (email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      const cleanEmail = email.trim().toLowerCase();
-      const cleanName = (name || cleanEmail.split('@')[0]).trim();
+    // Direct email entry: Clearly marked as unverified guest profile for local device convenience only
+    if (email && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      const cleanEmail = email.toLowerCase();
+      const rawName = name || cleanEmail.split('@')[0];
+      const cleanName = sanitizePlainText(rawName, 80) || 'Guest';
+      const givenName = sanitizePlainText(cleanName.split(/\s+/)[0], 40) || 'Guest';
 
       return res.status(200).json({
         ok: true,
         user: {
           id: 'guest_' + Date.now(),
           name: cleanName,
-          givenName: cleanName.split(' ')[0],
+          givenName,
           email: cleanEmail,
           picture: '',
           verified: false, // Explicitly false: Not a verified Google account
@@ -136,7 +154,7 @@ export default async function handler(req, res) {
     console.error('Google Auth Server Error:', error);
     return res.status(500).json({
       ok: false,
-      error: error.message || 'Internal server error during Google authentication.'
+      error: 'Internal server error during Google authentication.'
     });
   }
 }

@@ -11,13 +11,46 @@
   // State
   let currentUser = null;
 
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
+
+  function sanitizeAvatarUrl(url) {
+    const val = String(url || '').trim();
+    if (!val) return '';
+    try {
+      const parsed = new URL(val);
+      if (parsed.protocol === 'https:') return parsed.toString();
+    } catch (e) {}
+    return '';
+  }
+
   // =============================================================
   // USER STORAGE & SESSION MANAGEMENT
   // =============================================================
   function getStoredUser() {
     try {
       const data = localStorage.getItem(STORAGE_KEY);
-      return data ? JSON.parse(data) : null;
+      if (!data) return null;
+      const parsed = JSON.parse(data);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+      return {
+        ...parsed,
+        name: String(parsed.name || 'Client').slice(0, 120),
+        givenName: String(parsed.givenName || parsed.name || 'Client').slice(0, 60),
+        email: String(parsed.email || '').slice(0, 254),
+        initials: String(parsed.initials || '').slice(0, 4),
+        picture: sanitizeAvatarUrl(parsed.picture),
+        phone: String(parsed.phone || '').slice(0, 20),
+        address: String(parsed.address || '').slice(0, 500),
+        pincode: String(parsed.pincode || '').slice(0, 12),
+        verified: Boolean(parsed.verified)
+      };
     } catch (e) {
       console.warn('Unable to access localStorage for user session:', e);
       return null;
@@ -233,10 +266,12 @@
           navAccountLabel.textContent = currentUser.givenName || currentUser.name.split(' ')[0];
         }
         if (navAccountAvatar) {
-          if (currentUser.picture) {
-            navAccountAvatar.innerHTML = `<img src="${currentUser.picture}" alt="${currentUser.name}" class="nav-avatar-img" referrerPolicy="no-referrer" />`;
+          const safePic = sanitizeAvatarUrl(currentUser.picture);
+          const safeAlt = escapeHtml(currentUser.name);
+          if (safePic) {
+            navAccountAvatar.innerHTML = `<img src="${escapeHtml(safePic)}" alt="${safeAlt}" class="nav-avatar-img" referrerPolicy="no-referrer" />`;
           } else {
-            const initial = (currentUser.initials || currentUser.name[0] || 'P').toUpperCase();
+            const initial = escapeHtml((currentUser.initials || currentUser.name[0] || 'P').toUpperCase());
             navAccountAvatar.innerHTML = `<span class="nav-avatar-initial">${initial}</span>`;
           }
           navAccountAvatar.style.display = 'inline-flex';
@@ -258,11 +293,15 @@
         : 'Sign in';
     }
     if (mobileAccountAvatarSlot) {
-      if (currentUser && currentUser.picture) {
-        mobileAccountAvatarSlot.innerHTML = `<img src="${currentUser.picture}" alt="${currentUser.name}" class="nav-avatar-img" referrerPolicy="no-referrer" />`;
-      } else if (currentUser) {
-        const initial = (currentUser.initials || currentUser.name[0] || 'P').toUpperCase();
-        mobileAccountAvatarSlot.innerHTML = `<span class="nav-avatar-initial">${initial}</span>`;
+      if (currentUser) {
+        const safePic = sanitizeAvatarUrl(currentUser.picture);
+        const safeAlt = escapeHtml(currentUser.name);
+        if (safePic) {
+          mobileAccountAvatarSlot.innerHTML = `<img src="${escapeHtml(safePic)}" alt="${safeAlt}" class="nav-avatar-img" referrerPolicy="no-referrer" />`;
+        } else {
+          const initial = escapeHtml((currentUser.initials || currentUser.name[0] || 'P').toUpperCase());
+          mobileAccountAvatarSlot.innerHTML = `<span class="nav-avatar-initial">${initial}</span>`;
+        }
       } else {
         mobileAccountAvatarSlot.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>`;
       }
@@ -280,20 +319,28 @@
     if (!modalBody) return;
 
     if (currentUser) {
-      // Profile View
-      const avatarHtml = currentUser.picture
-        ? `<img src="${currentUser.picture}" alt="${currentUser.name}" class="profile-avatar-img" referrerPolicy="no-referrer" />`
-        : `<div class="profile-avatar-circle">${(currentUser.initials || currentUser.name[0] || 'P').toUpperCase()}</div>`;
+      // Profile View (all dynamic fields HTML-escaped; no inline onsubmit attributes)
+      const safePic = sanitizeAvatarUrl(currentUser.picture);
+      const safeName = escapeHtml(currentUser.name);
+      const safeEmail = escapeHtml(currentUser.email);
+      const safePhone = escapeHtml(currentUser.phone || '');
+      const safePincode = escapeHtml(currentUser.pincode || '');
+      const safeAddress = escapeHtml(currentUser.address || '');
+      const safeInitial = escapeHtml((currentUser.initials || currentUser.name[0] || 'P').toUpperCase());
+
+      const avatarHtml = safePic
+        ? `<img src="${escapeHtml(safePic)}" alt="${safeName}" class="profile-avatar-img" referrerPolicy="no-referrer" />`
+        : `<div class="profile-avatar-circle">${safeInitial}</div>`;
 
       modalBody.innerHTML = `
         <div class="client-profile-card">
           <div class="profile-header">
             ${avatarHtml}
             <div class="profile-info">
-              <h4 class="profile-name">${currentUser.name}</h4>
+              <h4 class="profile-name">${safeName}</h4>
               <p class="profile-email">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
-                ${currentUser.email}
+                ${safeEmail}
               </p>
               <div class="profile-badge">
                 <span class="badge-dot" style="${currentUser.verified ? 'background: #10B981;' : 'background: #59606D;'}"></span>
@@ -305,20 +352,20 @@
           <!-- Saved Shipping Preferences -->
           <div class="profile-shipping-section">
             <h5 class="profile-section-title">Saved Delivery Details (This Device)</h5>
-            <form id="saveProfileShippingForm" class="profile-shipping-form" method="post" onsubmit="return false;">
+            <form id="saveProfileShippingForm" class="profile-shipping-form" method="post">
               <div class="profile-row-2">
                 <div class="form-group">
                   <label for="profilePhone">Phone / WhatsApp</label>
-                  <input type="tel" id="profilePhone" placeholder="10-digit number" value="${currentUser.phone || ''}" pattern="[0-9]{10}" />
+                  <input type="tel" id="profilePhone" placeholder="10-digit number" value="${safePhone}" pattern="[0-9]{10}" />
                 </div>
                 <div class="form-group">
                   <label for="profilePincode">Pincode</label>
-                  <input type="text" id="profilePincode" placeholder="6-digit pincode" value="${currentUser.pincode || ''}" pattern="[0-9]{6}" />
+                  <input type="text" id="profilePincode" placeholder="6-digit pincode" value="${safePincode}" pattern="[0-9]{6}" />
                 </div>
               </div>
               <div class="form-group">
                 <label for="profileAddress">Delivery Address</label>
-                <textarea id="profileAddress" rows="2" placeholder="House/Flat No., Street, Landmark, City, State">${currentUser.address || ''}</textarea>
+                <textarea id="profileAddress" rows="2" placeholder="House/Flat No., Street, Landmark, City, State">${safeAddress}</textarea>
               </div>
               <button type="submit" class="button button-secondary" style="width: 100%; min-height: 44px; padding: 8px 12px; font-size: 0.78rem; margin-top: 2px;">
                 Save Delivery Details
@@ -389,7 +436,7 @@
             <span>OR SAVE DETAILS ON THIS DEVICE</span>
           </div>
 
-          <form id="directGmailLoginForm" class="direct-gmail-form" method="post" onsubmit="return false;">
+          <form id="directGmailLoginForm" class="direct-gmail-form" method="post">
             <div class="form-group">
               <label for="directGmailInput">Email Address</label>
               <div class="input-with-icon">
@@ -465,7 +512,7 @@
         clientStatusEl.innerHTML = `
           <div class="checkout-client-pill">
             <span class="dot-online" style="${isVerified ? 'background: #10B981;' : 'background: #6B7280;'}"></span>
-            <span>${isVerified ? '✓ Verified Google Account:' : 'Saved Guest Details:'} <strong>${currentUser.name}</strong> (${currentUser.email})</span>
+            <span>${isVerified ? '✓ Verified Google Account:' : 'Saved Guest Details:'} <strong>${escapeHtml(currentUser.name)}</strong> (${escapeHtml(currentUser.email)})</span>
             <button type="button" class="btn-text-link" id="checkoutSignOutLink">Change</button>
           </div>
         `;
@@ -505,7 +552,7 @@
         pageClientStatus.innerHTML = `
           <div class="checkout-client-pill">
             <span class="dot-online" style="${isVerified ? 'background: #10B981;' : 'background: #6B7280;'}"></span>
-            <span>${isVerified ? '✓ Verified Google Account:' : 'Saved Guest Details:'} <strong>${currentUser.name}</strong> (${currentUser.email})</span>
+            <span>${isVerified ? '✓ Verified Google Account:' : 'Saved Guest Details:'} <strong>${escapeHtml(currentUser.name)}</strong> (${escapeHtml(currentUser.email)})</span>
             <button type="button" class="btn-text-link" id="pageCheckoutSignOutLink">Change</button>
           </div>
         `;
@@ -537,7 +584,7 @@
     toast.innerHTML = `
       <div class="toast-content">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
-        <span>${message}</span>
+        <span>${escapeHtml(message)}</span>
       </div>
     `;
     document.body.appendChild(toast);

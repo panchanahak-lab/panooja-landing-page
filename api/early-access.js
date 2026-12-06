@@ -2,28 +2,23 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import {
+  applyApiCorsAndHeaders,
+  createRateLimiter,
+  getClientIp,
+  sanitizePlainText
+} from '../lib/security.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DATA_DIR = path.resolve(__dirname, '../data');
 const LEADS_FILE = path.join(DATA_DIR, 'leads.json');
 
-// In-memory rate limiting map (IP -> timestamps)
-const rateLimitMap = new Map();
-const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
-const MAX_REQUESTS_PER_WINDOW = 5;
-
-function checkRateLimit(ip) {
-  const now = Date.now();
-  const timestamps = rateLimitMap.get(ip) || [];
-  const recent = timestamps.filter(t => now - t < RATE_LIMIT_WINDOW_MS);
-  if (recent.length >= MAX_REQUESTS_PER_WINDOW) {
-    return false;
-  }
-  recent.push(now);
-  rateLimitMap.set(ip, recent);
-  return true;
-}
+// Bounded per-IP rate limiting (5 registrations / hour per instance)
+const checkRateLimit = createRateLimiter({
+  windowMs: 60 * 60 * 1000,
+  maxRequests: 5
+});
 
 function saveLeadLocally(leadData) {
   try {
@@ -51,10 +46,9 @@ function saveLeadLocally(leadData) {
 }
 
 export default async function handler(req, res) {
-  // CORS
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (!applyApiCorsAndHeaders(req, res, 'POST, OPTIONS')) {
+    return;
+  }
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
@@ -65,8 +59,8 @@ export default async function handler(req, res) {
     return res.status(405).json({ ok: false, status: 'error', message: 'Method Not Allowed' });
   }
 
-  // Rate limit by client IP
-  const clientIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown';
+  // Rate limit by normalized client IP
+  const clientIp = getClientIp(req);
   if (!checkRateLimit(clientIp)) {
     return res.status(429).json({
       ok: false,
@@ -84,10 +78,10 @@ export default async function handler(req, res) {
         return res.status(400).json({ ok: false, status: 'invalid', message: 'Invalid JSON request' });
       }
     }
-    body = body || {};
+    body = (body && typeof body === 'object' && !Array.isArray(body)) ? body : {};
 
     // Check honeypot
-    if (body.companyWebsite && body.companyWebsite.length > 0) {
+    if (body.companyWebsite && String(body.companyWebsite).length > 0) {
       // Silently ignore spam by returning a fake success response
       return res.status(200).json({ ok: true, status: 'created', message: 'You’re on the list.' });
     }
@@ -101,13 +95,13 @@ export default async function handler(req, res) {
     email = email.toLowerCase();
 
     // Sanitize fields
-    const name = typeof body.name === 'string' ? body.name.trim().substring(0, 100) : '';
-    const source = typeof body.source === 'string' ? body.source.trim().substring(0, 100) : '10_OFF_NEWSLETTER';
-    const utm_source = typeof body.utm_source === 'string' ? body.utm_source.trim().substring(0, 100) : '';
-    const utm_medium = typeof body.utm_medium === 'string' ? body.utm_medium.trim().substring(0, 100) : '';
-    const utm_campaign = typeof body.utm_campaign === 'string' ? body.utm_campaign.trim().substring(0, 100) : '';
-    const referrer = typeof body.referrer === 'string' ? body.referrer.trim().substring(0, 500) : '';
-    const page_url = typeof body.page_url === 'string' ? body.page_url.trim().substring(0, 500) : '';
+    const name = sanitizePlainText(body.name, 100);
+    const source = sanitizePlainText(body.source || '10_OFF_NEWSLETTER', 100);
+    const utm_source = sanitizePlainText(body.utm_source, 100);
+    const utm_medium = sanitizePlainText(body.utm_medium, 100);
+    const utm_campaign = sanitizePlainText(body.utm_campaign, 100);
+    const referrer = sanitizePlainText(body.referrer, 500);
+    const page_url = sanitizePlainText(body.page_url, 500);
 
     const leadRecord = {
       email,
