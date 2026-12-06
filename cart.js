@@ -3,6 +3,7 @@ const PANOOJA_WHATSAPP_NUMBER = (typeof window !== 'undefined' && window.PANOOJA
 const OFFERS_SHEET_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ1yF6fF2S8x5dH3u24uH2DNt8WOl9xZ_UTLA6JNmAWbn1XUroDBjS6M-GPXlSHLLtkSaXTllKNQz-n/pub?gid=2&single=true&output=csv';
 const FREE_SHIPPING_THRESHOLD = 799;
 const STANDARD_SHIPPING_FEE = 79;
+const MAX_CART_QTY = 20;
 
 function isOnlinePaymentsEnabled() {
   return Boolean(typeof window !== 'undefined' && window.PANOOJA_CONFIG && window.PANOOJA_CONFIG.ONLINE_PAYMENTS_ENABLED === true);
@@ -72,15 +73,39 @@ function syncPaymentModeUI() {
   }
 }
 
+function optimizeCartDriveUrl(rawUrl) {
+  const val = String(rawUrl || '').trim();
+  if (!val) return '';
+  if (typeof window !== 'undefined' && typeof window.optimizePanoojaImageUrl === 'function') {
+    return window.optimizePanoojaImageUrl(val, 600);
+  }
+  const lh3Match = val.match(/^(https:\/\/lh3\.googleusercontent\.com\/d\/[a-zA-Z0-9_-]+)(?:=[^/?#]*)?(\?.*)?$/i);
+  if (lh3Match) {
+    return `${lh3Match[1]}=w600-rj${lh3Match[2] || ''}`;
+  }
+  return val;
+}
+
 function sanitizeCartImgUrl(url) {
   const val = String(url || '').trim();
   if (!val) return '/shell-pearl-pendant.webp';
   if (val.startsWith('/') && !val.startsWith('//')) return val;
   try {
     const parsed = new URL(val);
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.toString();
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return optimizeCartDriveUrl(parsed.toString());
+    }
   } catch (e) {}
   return '/shell-pearl-pendant.webp';
+}
+
+function slugifyCartFallback(text) {
+  return String(text || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^\w\s-]/g, '')
+    .replace(/[\s_-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
 }
 
 function loadSafeStoredCart() {
@@ -98,8 +123,10 @@ let appliedCoupon = (() => {
 })();
 let liveOffersMap = new Map();
 let liveOffersLoaded = false;
-let offersFetchPromise = null;
+let liveOffersFetchFailed = false;
+let offersFetchInFlight = null;
 let lastPromoFeedback = { type: '', message: '' };
+let lastCartNotices = [];
 let isCartOffersExpanded = false;
 
 function escapeCartHtml(str) {
@@ -109,6 +136,137 @@ function escapeCartHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
+}
+
+function getCatalogProductForCartItem(item) {
+  if (!item || typeof window === 'undefined' || typeof window.getPanoojaCatalogItem !== 'function') {
+    return null;
+  }
+  return window.getPanoojaCatalogItem(item.sku || item.id);
+}
+
+function getCartItemMaxQty(item) {
+  const catalogItem = getCatalogProductForCartItem(item);
+  if (catalogItem) {
+    if (catalogItem.isActive === false || catalogItem.isOutOfStock) return 0;
+    if (catalogItem.currentStockNum !== null && catalogItem.currentStockNum !== undefined) {
+      if (catalogItem.currentStockNum <= 0) return 0;
+      return Math.min(Math.floor(catalogItem.currentStockNum), MAX_CART_QTY);
+    }
+    return MAX_CART_QTY;
+  }
+
+  const rawStock = item ? item.stock : null;
+  if (rawStock !== null && rawStock !== undefined && rawStock !== '') {
+    const numStock = Number(rawStock);
+    if (Number.isFinite(numStock)) {
+      if (numStock <= 0) return 0;
+      return Math.min(Math.floor(numStock), MAX_CART_QTY);
+    }
+  }
+  return MAX_CART_QTY;
+}
+
+function getCartItemSlug(item) {
+  const catalogItem = getCatalogProductForCartItem(item);
+  if (catalogItem && catalogItem.slug) return catalogItem.slug;
+  if (item && item.slug) return String(item.slug).trim();
+  return slugifyCartFallback((item && (item.title || item.id)) || '');
+}
+
+// Reconcile stored cart items against live catalog (prices, stock caps, active status)
+function reconcileCartWithCatalog(catalogMap) {
+  if (!catalogMap || typeof catalogMap.size !== 'number' || catalogMap.size === 0) return;
+  if (!Array.isArray(cart) || cart.length === 0) return;
+
+  const findProduct = (item) => {
+    const rawKey = String(item.sku || item.id || '').trim();
+    const upperKey = rawKey.toUpperCase();
+    if (catalogMap.has(upperKey)) return catalogMap.get(upperKey);
+    if (catalogMap.has(rawKey)) return catalogMap.get(rawKey);
+    const lowerSlug = String(item.slug || '').toLowerCase();
+    for (const prod of catalogMap.values()) {
+      if (
+        (prod.sku && prod.sku.toUpperCase() === upperKey) ||
+        (lowerSlug && prod.slug && prod.slug.toLowerCase() === lowerSlug)
+      ) {
+        return prod;
+      }
+    }
+    return null;
+  };
+
+  let changed = false;
+  const notices = [];
+  const nextCart = [];
+
+  cart.forEach((item) => {
+    const prod = findProduct(item);
+    const title = (prod && prod.name) || item.title || item.id || 'Item';
+
+    if (!prod || prod.isActive === false || prod.isOutOfStock || (prod.currentStockNum !== null && prod.currentStockNum <= 0) || prod.finalPrice < 1) {
+      changed = true;
+      if (!prod || prod.isActive === false) {
+        notices.push(`"${title}" is no longer available and was removed from your bag.`);
+      } else {
+        notices.push(`"${title}" is currently out of stock and was removed from your bag.`);
+      }
+      return;
+    }
+
+    const maxQty = prod.currentStockNum !== null && prod.currentStockNum > 0
+      ? Math.min(Math.floor(prod.currentStockNum), MAX_CART_QTY)
+      : MAX_CART_QTY;
+    const rawQty = parseInt(item.quantity, 10) || 1;
+    const clampedQty = Math.max(1, Math.min(maxQty, rawQty));
+
+    if (clampedQty !== rawQty) {
+      changed = true;
+      notices.push(`Quantity for "${prod.name}" adjusted to ${clampedQty} (available stock).`);
+    }
+
+    if (Number(item.price) !== prod.finalPrice) {
+      changed = true;
+      notices.push(`Price for "${prod.name}" updated to ₹${prod.finalPrice.toLocaleString('en-IN')}.`);
+    }
+
+    const nextImg = prod.img || sanitizeCartImgUrl(item.img);
+    if (
+      item.id !== prod.sku ||
+      item.slug !== prod.slug ||
+      item.title !== prod.name ||
+      item.category !== prod.category ||
+      item.img !== nextImg ||
+      item.stock !== prod.currentStockNum
+    ) {
+      changed = true;
+    }
+
+    nextCart.push({
+      id: prod.sku,
+      sku: prod.sku,
+      slug: prod.slug,
+      title: prod.name,
+      price: prod.finalPrice,
+      img: nextImg,
+      category: prod.category || 'Jewellery',
+      stock: prod.currentStockNum,
+      quantity: clampedQty
+    });
+  });
+
+  if (notices.length > 0) {
+    lastCartNotices = notices;
+  }
+
+  if (changed) {
+    cart = nextCart;
+    saveCart({ preserveCartNotices: notices.length > 0 });
+  } else if (notices.length > 0) {
+    renderCartDrawer();
+    renderPageCheckout();
+    renderLegacyCart();
+  }
 }
 
 // Self-contained RFC-4180 CSV parser for Offers Sheet
@@ -151,6 +309,41 @@ function parseOffersCsvText(text) {
   return rows;
 }
 
+function parseOfferDateBoundary(rawDate, isEndOfDay = false) {
+  const val = String(rawDate || '').trim();
+  if (!val) return null;
+
+  const isoDateOnly = val.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (isoDateOnly) {
+    const year = parseInt(isoDateOnly[1], 10);
+    const month = parseInt(isoDateOnly[2], 10) - 1;
+    const day = parseInt(isoDateOnly[3], 10);
+    return isEndOfDay
+      ? new Date(year, month, day, 23, 59, 59, 999)
+      : new Date(year, month, day, 0, 0, 0, 0);
+  }
+
+  const dmyMatch = val.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (dmyMatch) {
+    const day = parseInt(dmyMatch[1], 10);
+    const month = parseInt(dmyMatch[2], 10) - 1;
+    const year = parseInt(dmyMatch[3], 10);
+    return isEndOfDay
+      ? new Date(year, month, day, 23, 59, 59, 999)
+      : new Date(year, month, day, 0, 0, 0, 0);
+  }
+
+  const parsedMs = Date.parse(val);
+  if (!Number.isNaN(parsedMs)) {
+    const dt = new Date(parsedMs);
+    if (isEndOfDay && !/\d:\d/.test(val)) {
+      dt.setHours(23, 59, 59, 999);
+    }
+    return dt;
+  }
+  return null;
+}
+
 function normalizeOfferCategoryGroup(cat) {
   const c = String(cat || '').trim().toLowerCase();
   if (!c || c === 'all' || c === 'all products') return 'all';
@@ -178,6 +371,7 @@ function parseOffersFromCsv(csvData) {
   const offers = new Map();
   if (!rows || rows.length < 2) return offers;
 
+  const now = new Date();
   const headers = rows[0].map(h => (h || '').trim());
   for (let r = 1; r < rows.length; r++) {
     const row = rows[r];
@@ -194,6 +388,12 @@ function parseOffersFromCsv(csvData) {
     // Strictly require Live Status === 'Live' (case-insensitive, trimmed)
     const liveStatus = (obj['Live Status'] || '').trim().toLowerCase();
     if (liveStatus !== 'live') continue;
+
+    // Enforce optional Start Date / End Date schedule window
+    const startDate = parseOfferDateBoundary(obj['Start Date'], false);
+    const endDate = parseOfferDateBoundary(obj['End Date'], true);
+    if (startDate && now < startDate) continue;
+    if (endDate && now > endDate) continue;
 
     const rawType = (obj['Discount Type'] || '').trim().toLowerCase();
     let discountType = 'flat_inr';
@@ -298,13 +498,16 @@ function syncHomepagePromoSection() {
   }
 }
 
-// Fetch live offers CSV on page load (cached within page session, bypassed on browser reload)
+// Fetch live offers CSV on page load; automatically allow retry when fetch failed or returned empty
 function fetchLiveOffers(forceRefresh = false) {
-  if (!forceRefresh && offersFetchPromise) {
-    return offersFetchPromise;
+  if (offersFetchInFlight && !forceRefresh) {
+    return offersFetchInFlight;
+  }
+  if (!forceRefresh && liveOffersLoaded && !liveOffersFetchFailed && liveOffersMap.size > 0) {
+    return Promise.resolve(liveOffersMap);
   }
 
-  offersFetchPromise = (async () => {
+  const currentFetch = (async () => {
     try {
       const url = `${OFFERS_SHEET_CSV_URL}&_t=${Date.now()}`;
       const res = await fetch(url, { cache: 'no-store' });
@@ -312,10 +515,15 @@ function fetchLiveOffers(forceRefresh = false) {
       const csvText = await res.text();
       liveOffersMap = parseOffersFromCsv(csvText);
       liveOffersLoaded = true;
+      liveOffersFetchFailed = false;
     } catch (err) {
       console.error('Live Offers CSV Fetch Error:', err);
-      // Keep existing liveOffersMap if any, mark loaded so UI never hangs
       liveOffersLoaded = true;
+      liveOffersFetchFailed = true;
+    } finally {
+      if (offersFetchInFlight === currentFetch) {
+        offersFetchInFlight = null;
+      }
     }
 
     updateAnnouncementBarWithOffers();
@@ -323,27 +531,40 @@ function fetchLiveOffers(forceRefresh = false) {
     renderCartDrawer();
     updateCheckoutPreview();
     renderPageCheckout();
+    renderLegacyCart();
     return liveOffersMap;
   })();
 
-  return offersFetchPromise;
+  offersFetchInFlight = currentFetch;
+  return currentFetch;
 }
 
-function saveCart() {
-  localStorage.setItem('panooja_cart', JSON.stringify(cart));
-  if (appliedCoupon) {
-    localStorage.setItem('panooja_coupon', appliedCoupon);
-  } else {
-    localStorage.removeItem('panooja_coupon');
+function saveCart(options = {}) {
+  try {
+    localStorage.setItem('panooja_cart', JSON.stringify(cart));
+    if (appliedCoupon) {
+      localStorage.setItem('panooja_coupon', appliedCoupon);
+    } else {
+      localStorage.removeItem('panooja_coupon');
+    }
+  } catch (e) {
+    console.warn('Unable to persist cart in localStorage:', e);
+  }
+  if (!options.preservePromoFeedback) {
+    lastPromoFeedback = { type: '', message: '' };
+  }
+  if (!options.preserveCartNotices) {
+    lastCartNotices = [];
   }
   updateCartBadge();
   renderCartDrawer();
   updateCheckoutPreview();
   renderPageCheckout();
+  renderLegacyCart();
 }
 
 function updateCartBadge() {
-  const count = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const count = cart.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
   const drawerBadge = document.getElementById('drawerCartCount');
   if (drawerBadge) drawerBadge.textContent = count;
 
@@ -460,67 +681,245 @@ function calculateDiscount(subtotal, cartItems = cart) {
   };
 }
 
-// Open and Close Cart Drawer
-function openCartDrawer() {
-  document.body.classList.add('cart-open');
-  renderCartDrawer();
+function calculateCartTotals(cartItems = cart) {
+  const count = cartItems.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+  const subtotal = cartItems.reduce((sum, item) => sum + ((Number(item.price) || 0) * (Number(item.quantity) || 0)), 0);
+  const discountInfo = calculateDiscount(subtotal, cartItems);
+  const isFreeShipping = subtotal >= FREE_SHIPPING_THRESHOLD || discountInfo.isFreeShip;
+  const shippingFee = (subtotal === 0 || isFreeShipping) ? 0 : STANDARD_SHIPPING_FEE;
+  const grandTotal = Math.max(0, subtotal - discountInfo.amount + shippingFee);
+  return { count, subtotal, discountInfo, isFreeShipping, shippingFee, grandTotal };
 }
 
-function closeCartDrawer() {
+function updateShippingProgressBar(containerEl, textEl, fillEl, subtotal, isFreeShippingPromo) {
+  if (!containerEl || !textEl || !fillEl) return;
+  if (subtotal === 0) {
+    textEl.innerHTML = `Add <strong>₹${FREE_SHIPPING_THRESHOLD}</strong> more for FREE Shipping! 🚚`;
+    fillEl.style.width = '0%';
+    fillEl.classList.remove('unlocked');
+  } else if (subtotal >= FREE_SHIPPING_THRESHOLD || isFreeShippingPromo) {
+    textEl.innerHTML = '🎉 <strong>Congratulations!</strong> You\'ve unlocked FREE Shipping!';
+    fillEl.style.width = '100%';
+    fillEl.classList.add('unlocked');
+  } else {
+    const remaining = FREE_SHIPPING_THRESHOLD - subtotal;
+    const percent = Math.min(100, Math.round((subtotal / FREE_SHIPPING_THRESHOLD) * 100));
+    textEl.innerHTML = `Add <strong>₹${remaining.toLocaleString('en-IN')}</strong> more for FREE Shipping! 🚚`;
+    fillEl.style.width = `${percent}%`;
+    fillEl.classList.remove('unlocked');
+  }
+}
+
+function renderDiscountSummaryRow(rowEl, nameEl, valueEl, discountInfo, includeCodeInValue = false) {
+  if (!rowEl) return;
+  if (discountInfo.valid && discountInfo.amount > 0) {
+    rowEl.style.display = 'flex';
+    if (nameEl) nameEl.textContent = discountInfo.code;
+    if (valueEl) {
+      valueEl.textContent = includeCodeInValue
+        ? `-₹${discountInfo.amount.toLocaleString('en-IN')} (${discountInfo.code})`
+        : `-₹${discountInfo.amount.toLocaleString('en-IN')}`;
+    }
+  } else if (discountInfo.valid && discountInfo.isFreeShip) {
+    rowEl.style.display = 'flex';
+    if (nameEl) nameEl.textContent = discountInfo.code;
+    if (valueEl) {
+      valueEl.textContent = includeCodeInValue ? `FREE SHIPPING (${discountInfo.code})` : 'FREE SHIPPING';
+    }
+  } else {
+    rowEl.style.display = 'none';
+  }
+}
+
+function buildReconcileNoticeHtml(idPrefix = 'cart') {
+  if (!Array.isArray(lastCartNotices) || lastCartNotices.length === 0) return '';
+  const itemsHtml = lastCartNotices.map(msg => `<li>${escapeCartHtml(msg)}</li>`).join('');
+  return `
+    <div id="${escapeCartHtml(idPrefix)}ReconcileNotice" class="cart-reconcile-notice" role="status" aria-live="polite">
+      <ul class="cart-reconcile-list">${itemsHtml}</ul>
+    </div>
+  `;
+}
+
+// Open and Close Cart Drawer
+function openCartDrawer(triggerEl = null) {
+  const drawer = document.getElementById('cartDrawer');
+  document.body.classList.add('cart-open');
+  renderCartDrawer();
+  if (drawer && window.PanoojaDialog && typeof window.PanoojaDialog.open === 'function') {
+    window.PanoojaDialog.open(drawer, triggerEl || document.getElementById('navCart'), () => closeCartDrawer());
+  }
+}
+
+function closeCartDrawer(options = {}) {
+  const drawer = document.getElementById('cartDrawer');
   document.body.classList.remove('cart-open');
+  if (drawer && window.PanoojaDialog && typeof window.PanoojaDialog.close === 'function') {
+    window.PanoojaDialog.close(drawer, options);
+  }
+}
+
+// Inline Checkout Validation / Server Message Helpers (Zero window.alert())
+function getCheckoutInlineErrorEl(isPageCheckout = false) {
+  if (isPageCheckout) {
+    const el = document.getElementById('pageCheckoutMessage');
+    if (el) {
+      el.setAttribute('role', 'alert');
+      el.setAttribute('aria-live', 'polite');
+    }
+    return el;
+  }
+
+  let el = document.getElementById('checkoutFormMessage');
+  if (!el) {
+    const form = document.getElementById('drawerCheckoutForm');
+    if (form) {
+      el = form.querySelector('.checkout-inline-error');
+      if (!el) {
+        el = document.createElement('p');
+        el.id = 'checkoutFormMessage';
+        el.className = 'checkout-inline-error';
+        el.setAttribute('role', 'alert');
+        el.setAttribute('aria-live', 'polite');
+        const actionsWrap = document.getElementById('checkoutActionsWrap');
+        if (actionsWrap && actionsWrap.parentNode === form) {
+          form.insertBefore(el, actionsWrap);
+        } else {
+          form.appendChild(el);
+        }
+      }
+    }
+  }
+  return el;
+}
+
+function setCheckoutInlineMessage(message, isPageCheckout = false, type = 'error') {
+  const el = getCheckoutInlineErrorEl(isPageCheckout);
+  if (!el) return;
+  if (!message) {
+    el.textContent = '';
+    el.classList.remove('is-error', 'is-success');
+    return;
+  }
+  el.setAttribute('role', type === 'error' ? 'alert' : 'status');
+  el.setAttribute('aria-live', 'polite');
+  el.classList.remove('is-error', 'is-success');
+  el.classList.add(type === 'success' ? 'is-success' : 'is-error');
+  el.textContent = message;
+  try {
+    el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (e) {}
 }
 
 // Open and Close Checkout Modal
-function openCheckoutModal() {
+function openCheckoutModal(triggerEl = null) {
   if (cart.length === 0) {
-    alert('Your shopping bag is empty. Please add items before checking out.');
+    lastCartNotices = ['Your shopping bag is empty. Add pieces before checking out.'];
+    renderCartDrawer();
     return;
   }
-  closeCartDrawer();
+  setCheckoutInlineMessage('', false);
+  const modalTrigger = triggerEl && !document.getElementById('cartDrawer')?.contains(triggerEl)
+    ? triggerEl
+    : document.getElementById('navCart');
+  closeCartDrawer({ restoreFocus: false });
   document.body.classList.add('checkout-modal-open');
   updateCheckoutPreview();
 
   // Auto-fill client details if signed in via Gmail
   try {
-    const user = (window.panoojaAuth && typeof window.panoojaAuth.getUser === 'function') ? window.panoojaAuth.getUser() : null;
-    if (user) {
-      const drawerName = document.getElementById('checkoutName');
-      const drawerPhone = document.getElementById('checkoutPhone');
-      const drawerEmail = document.getElementById('checkoutEmail');
-      const drawerStreet = document.getElementById('checkoutStreet') || document.getElementById('checkoutAddress');
-      const drawerPincode = document.getElementById('checkoutPincode');
-      if (drawerName && !drawerName.value) drawerName.value = user.name || '';
-      if (drawerPhone && !drawerPhone.value && user.phone) drawerPhone.value = user.phone;
-      if (drawerEmail && !drawerEmail.value && user.email) drawerEmail.value = user.email;
-      if (drawerStreet && !drawerStreet.value && user.address) drawerStreet.value = user.address;
-      if (drawerPincode && !drawerPincode.value && user.pincode) drawerPincode.value = user.pincode;
+    if (window.panoojaAuth && typeof window.panoojaAuth.syncAutoFill === 'function') {
+      window.panoojaAuth.syncAutoFill();
+    } else {
+      const user = (window.panoojaAuth && typeof window.panoojaAuth.getUser === 'function') ? window.panoojaAuth.getUser() : null;
+      if (user) {
+        const drawerName = document.getElementById('checkoutName');
+        const drawerPhone = document.getElementById('checkoutPhone');
+        const drawerEmail = document.getElementById('checkoutEmail');
+        const drawerStreet = document.getElementById('checkoutStreet') || document.getElementById('checkoutAddress');
+        const drawerCity = document.getElementById('checkoutCity');
+        const drawerState = document.getElementById('checkoutState');
+        const drawerPincode = document.getElementById('checkoutPincode');
+        if (drawerName && !drawerName.value) drawerName.value = user.name || '';
+        if (drawerPhone && !drawerPhone.value && user.phone) drawerPhone.value = user.phone;
+        if (drawerEmail && !drawerEmail.value && user.email) drawerEmail.value = user.email;
+        if (drawerStreet && !drawerStreet.value && (user.street || user.address)) drawerStreet.value = user.street || user.address;
+        if (drawerCity && !drawerCity.value && user.city) drawerCity.value = user.city;
+        if (drawerState && !drawerState.value && user.state) drawerState.value = user.state;
+        if (drawerPincode && !drawerPincode.value && user.pincode) drawerPincode.value = user.pincode;
+      }
     }
   } catch (e) {}
+
+  const modal = document.getElementById('checkoutModal');
+  if (modal && window.PanoojaDialog && typeof window.PanoojaDialog.open === 'function') {
+    window.PanoojaDialog.open(modal, modalTrigger, () => closeCheckoutModal());
+  }
 }
 
-function closeCheckoutModal() {
+function closeCheckoutModal(options = {}) {
+  const modal = document.getElementById('checkoutModal');
   document.body.classList.remove('checkout-modal-open');
+  if (modal && window.PanoojaDialog && typeof window.PanoojaDialog.close === 'function') {
+    window.PanoojaDialog.close(modal, options);
+  }
 }
 
-// Add Item to Cart
-function addToCart(product) {
-  const existing = cart.find(item => item.id === product.id);
-  const qtyToAdd = product.quantity || 1;
+// Add Item to Cart with live stock & max-20 caps
+function addToCart(product, triggerEl = null) {
+  if (!product) return false;
+  const maxQty = getCartItemMaxQty(product);
+  const title = product.title || 'PANOOJA Jewellery';
+  if (maxQty <= 0) {
+    lastCartNotices = [`"${title}" is currently out of stock.`];
+    openCartDrawer(triggerEl);
+    return false;
+  }
+
+  const productId = product.sku || product.id;
+  const existing = cart.find(item => (item.sku || item.id) === productId || item.id === productId);
+  const qtyToAdd = Math.max(1, parseInt(product.quantity, 10) || 1);
+  let notices = [];
 
   if (existing) {
-    existing.quantity += qtyToAdd;
+    const existingMax = Math.max(1, Math.min(maxQty, getCartItemMaxQty(existing) || maxQty));
+    if (existing.quantity >= existingMax) {
+      lastCartNotices = [`Maximum available quantity (${existingMax}) is already in your bag for "${existing.title}".`];
+      renderCartDrawer();
+      openCartDrawer(triggerEl);
+      return false;
+    }
+    const nextQty = Math.min(existingMax, existing.quantity + qtyToAdd);
+    if (nextQty < existing.quantity + qtyToAdd) {
+      notices.push(`Quantity for "${existing.title}" capped at ${existingMax} (available stock).`);
+    }
+    existing.quantity = nextQty;
+    existing.price = Number(product.price) || existing.price;
+    existing.stock = product.stock !== undefined && product.stock !== null ? product.stock : existing.stock;
+    existing.slug = product.slug || existing.slug || getCartItemSlug(existing);
+    existing.img = sanitizeCartImgUrl(product.img || existing.img);
   } else {
+    const clampedQty = Math.min(maxQty, qtyToAdd);
+    if (clampedQty < qtyToAdd) {
+      notices.push(`Quantity for "${title}" capped at ${maxQty} (available stock).`);
+    }
     cart.push({
-      id: product.id,
-      title: product.title,
-      price: product.price,
-      img: product.img,
+      id: productId,
+      sku: productId,
+      slug: product.slug || getCartItemSlug(product),
+      title,
+      price: Number(product.price) || 0,
+      img: sanitizeCartImgUrl(product.img),
       category: product.category || 'Jewellery',
-      quantity: qtyToAdd
+      stock: product.stock !== undefined ? product.stock : null,
+      quantity: clampedQty
     });
   }
-  saveCart();
-  openCartDrawer();
+
+  lastCartNotices = notices;
+  saveCart({ preserveCartNotices: notices.length > 0 });
+  openCartDrawer(triggerEl);
+  return true;
 }
 
 // Render Cart Drawer Contents
@@ -534,37 +933,23 @@ function renderCartDrawer() {
 
   if (!itemsContainer) return;
 
-  const subtotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-  const discountInfo = calculateDiscount(subtotal);
+  const { subtotal, discountInfo, shippingFee, grandTotal } = calculateCartTotals();
 
-  // Determine Shipping Fee
-  const isFreeShipping = subtotal >= FREE_SHIPPING_THRESHOLD || discountInfo.isFreeShip;
-  const shippingFee = (subtotal === 0 || isFreeShipping) ? 0 : STANDARD_SHIPPING_FEE;
-  const grandTotal = Math.max(0, subtotal - discountInfo.amount + shippingFee);
+  updateShippingProgressBar(shippingContainer, shippingText, shippingFill, subtotal, discountInfo.isFreeShip);
 
-  // Update Free Shipping Progress Bar
-  if (shippingContainer && shippingText && shippingFill) {
-    if (subtotal === 0) {
-      shippingText.innerHTML = `Add <strong>₹${FREE_SHIPPING_THRESHOLD}</strong> more for FREE Shipping! 🚚`;
-      shippingFill.style.width = '0%';
-      shippingFill.classList.remove('unlocked');
-    } else if (subtotal >= FREE_SHIPPING_THRESHOLD || discountInfo.isFreeShip) {
-      shippingText.innerHTML = `🎉 <strong>Congratulations!</strong> You've unlocked FREE Shipping!`;
-      shippingFill.style.width = '100%';
-      shippingFill.classList.add('unlocked');
-    } else {
-      const remaining = FREE_SHIPPING_THRESHOLD - subtotal;
-      const percent = Math.min(100, Math.round((subtotal / FREE_SHIPPING_THRESHOLD) * 100));
-      shippingText.innerHTML = `Add <strong>₹${remaining.toLocaleString('en-IN')}</strong> more for FREE Shipping! 🚚`;
-      shippingFill.style.width = `${percent}%`;
-      shippingFill.classList.remove('unlocked');
-    }
-  }
+  const staleEmptyNotice = document.getElementById('drawerEmptyReconcileNotice');
+  if (staleEmptyNotice) staleEmptyNotice.remove();
 
   // Handle Empty State vs Filled
   if (cart.length === 0) {
     itemsContainer.innerHTML = '';
-    if (emptyState) emptyState.style.display = 'flex';
+    if (emptyState) {
+      emptyState.style.display = 'flex';
+      const noticeHtml = buildReconcileNoticeHtml('drawerEmpty');
+      if (noticeHtml) {
+        emptyState.insertAdjacentHTML('afterbegin', noticeHtml);
+      }
+    }
     if (footer) footer.style.display = 'none';
     return;
   }
@@ -573,27 +958,29 @@ function renderCartDrawer() {
   if (footer) footer.style.display = 'block';
 
   // Render Items (HTML-escaped to prevent DOM injection from stored cart state)
-  itemsContainer.innerHTML = '';
+  itemsContainer.innerHTML = buildReconcileNoticeHtml('drawer');
   cart.forEach(item => {
     const safeImg = escapeCartHtml(sanitizeCartImgUrl(item.img));
     const safeTitle = escapeCartHtml(item.title || 'PANOOJA Jewellery');
     const safeId = escapeCartHtml(item.id || '');
     const safePrice = Number(item.price || 0);
-    const safeQty = Math.max(1, parseInt(item.quantity, 10) || 1);
+    const maxQty = Math.max(1, getCartItemMaxQty(item));
+    const safeQty = Math.max(1, Math.min(maxQty, parseInt(item.quantity, 10) || 1));
+    const atMax = safeQty >= maxQty;
     const itemEl = document.createElement('div');
     itemEl.className = 'drawer-item';
     itemEl.innerHTML = `
-      <img src="${safeImg}" alt="${safeTitle}" class="drawer-item-img" referrerPolicy="no-referrer" />
+      <img src="${safeImg}" alt="${safeTitle}" class="drawer-item-img" referrerPolicy="no-referrer" data-fallback-src="/shell-pearl-pendant.webp" />
       <div class="drawer-item-info">
         <h4 class="drawer-item-title">${safeTitle}</h4>
         <div class="drawer-item-price">₹${safePrice.toLocaleString('en-IN')}</div>
         <div class="drawer-item-controls">
           <div class="drawer-qty-group">
-            <button type="button" class="drawer-qty-btn" data-action="minus" data-id="${safeId}" aria-label="Decrease quantity">−</button>
+            <button type="button" class="drawer-qty-btn" data-action="minus" data-id="${safeId}" aria-label="Decrease quantity of ${safeTitle}">−</button>
             <span class="drawer-qty-val">${safeQty}</span>
-            <button type="button" class="drawer-qty-btn" data-action="plus" data-id="${safeId}" aria-label="Increase quantity">+</button>
+            <button type="button" class="drawer-qty-btn" data-action="plus" data-id="${safeId}" aria-label="Increase quantity of ${safeTitle}"${atMax ? ' disabled="disabled"' : ''}>+</button>
           </div>
-          <button type="button" class="drawer-remove-btn" data-id="${safeId}">Remove</button>
+          <button type="button" class="drawer-remove-btn" data-id="${safeId}" aria-label="Remove ${safeTitle}">Remove</button>
         </div>
       </div>
     `;
@@ -609,31 +996,14 @@ function renderCartDrawer() {
   const totalEl = document.getElementById('drawerTotal');
 
   if (subtotalEl) subtotalEl.textContent = `₹${subtotal.toLocaleString('en-IN')}`;
-
-  if (discountRow) {
-    if (discountInfo.valid && discountInfo.amount > 0) {
-      discountRow.style.display = 'flex';
-      if (discountNameEl) discountNameEl.textContent = discountInfo.code;
-      if (discountValEl) discountValEl.textContent = `-₹${discountInfo.amount.toLocaleString('en-IN')}`;
-    } else if (discountInfo.valid && discountInfo.isFreeShip) {
-      discountRow.style.display = 'flex';
-      if (discountNameEl) discountNameEl.textContent = discountInfo.code;
-      if (discountValEl) discountValEl.textContent = 'FREE SHIPPING';
-    } else {
-      discountRow.style.display = 'none';
-    }
-  }
-
-  if (shippingEl) {
-    shippingEl.textContent = shippingFee === 0 ? 'FREE' : `₹${shippingFee}`;
-  }
-
+  renderDiscountSummaryRow(discountRow, discountNameEl, discountValEl, discountInfo, false);
+  if (shippingEl) shippingEl.textContent = shippingFee === 0 ? 'FREE' : `₹${shippingFee}`;
   if (totalEl) totalEl.textContent = `₹${grandTotal.toLocaleString('en-IN')}`;
 
   syncAllPromoUIs(discountInfo, subtotal);
 }
 
-// Synchronize Coupon Input, Applied Tag, Remove Button, Savings Feedback & Public Available Coupons across Drawer & Checkout
+// Synchronize Coupon Input, Applied Tag, Remove Button, Savings Feedback & Public Available Coupons across Drawer, /cart & Checkout
 function syncAllPromoUIs(discountInfo, subtotal) {
   const promoContainers = [
     {
@@ -664,6 +1034,15 @@ function syncAllPromoUIs(discountInfo, subtotal) {
       availableWrap: document.getElementById('pagePromoAvailableWrap'),
       availableList: document.getElementById('pagePromoAvailableList'),
       hint: document.getElementById('pagePromoHint')
+    },
+    {
+      isDrawer: false,
+      tag: document.getElementById('cartPagePromoAppliedTag'),
+      label: document.getElementById('cartPagePromoCodeLabel'),
+      feedback: document.getElementById('cartPagePromoFeedback'),
+      availableWrap: document.getElementById('cartPagePromoAvailableWrap'),
+      availableList: document.getElementById('cartPagePromoAvailableList'),
+      hint: document.getElementById('cartPagePromoHint')
     }
   ];
 
@@ -769,64 +1148,181 @@ function updateCheckoutPreview() {
   const shippingEl = document.getElementById('checkoutShipping');
   const grandTotalEl = document.getElementById('checkoutGrandTotal');
 
-  const count = cart.reduce((sum, item) => sum + item.quantity, 0);
-  const subtotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-  const discountInfo = calculateDiscount(subtotal);
-  const isFreeShipping = subtotal >= FREE_SHIPPING_THRESHOLD || discountInfo.isFreeShip;
-  const shippingFee = (subtotal === 0 || isFreeShipping) ? 0 : STANDARD_SHIPPING_FEE;
-  const grandTotal = Math.max(0, subtotal - discountInfo.amount + shippingFee);
+  const { count, subtotal, discountInfo, shippingFee, grandTotal } = calculateCartTotals();
 
   if (countEl) countEl.textContent = count;
   if (subtotalEl) subtotalEl.textContent = `₹${subtotal.toLocaleString('en-IN')}`;
-
-  if (discountRow && discountEl) {
-    if (discountInfo.valid && discountInfo.amount > 0) {
-      discountRow.style.display = 'flex';
-      discountEl.textContent = `-₹${discountInfo.amount.toLocaleString('en-IN')} (${discountInfo.code})`;
-    } else if (discountInfo.valid && discountInfo.isFreeShip) {
-      discountRow.style.display = 'flex';
-      discountEl.textContent = `FREE SHIPPING (${discountInfo.code})`;
-    } else {
-      discountRow.style.display = 'none';
-    }
-  }
-
+  renderDiscountSummaryRow(discountRow, null, discountEl, discountInfo, true);
   if (shippingEl) shippingEl.textContent = shippingFee === 0 ? 'FREE' : `₹${shippingFee}`;
   if (grandTotalEl) grandTotalEl.textContent = `₹${grandTotal.toLocaleString('en-IN')}`;
 
   syncAllPromoUIs(discountInfo, subtotal);
 }
 
-// Update Standalone checkout.html Summary
+// Update Standalone checkout.html Summary, Empty State, and Line Items
 function renderPageCheckout() {
   const pageTotalEl = document.getElementById('pageCheckoutTotal');
   const pageSubtotalEl = document.getElementById('pageCheckoutSubtotal');
   const pageDiscountRow = document.getElementById('pageCheckoutDiscountRow');
   const pageDiscountEl = document.getElementById('pageCheckoutDiscount');
   const pageShippingEl = document.getElementById('pageCheckoutShipping');
+  const pageContainerEl = document.getElementById('pageCheckoutContainer');
+  const pageFormEl = document.getElementById('pageCheckoutForm');
+  const pageEmptyEl = document.getElementById('pageCheckoutEmptyState');
+  const pageItemsListEl = document.getElementById('pageCheckoutItemsList');
 
-  if (!pageTotalEl && !pageSubtotalEl) return;
+  if (!pageTotalEl && !pageSubtotalEl && !pageFormEl && !pageEmptyEl) return;
 
-  const subtotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-  const discountInfo = calculateDiscount(subtotal);
-  const isFreeShipping = subtotal >= FREE_SHIPPING_THRESHOLD || discountInfo.isFreeShip;
-  const shippingFee = (subtotal === 0 || isFreeShipping) ? 0 : STANDARD_SHIPPING_FEE;
-  const grandTotal = Math.max(0, subtotal - discountInfo.amount + shippingFee);
+  const isEmpty = !Array.isArray(cart) || cart.length === 0;
 
-  if (pageSubtotalEl) pageSubtotalEl.textContent = `₹${subtotal.toLocaleString('en-IN')}`;
-  if (pageDiscountRow && pageDiscountEl) {
-    if (discountInfo.valid && discountInfo.amount > 0) {
-      pageDiscountRow.style.display = 'flex';
-      pageDiscountEl.textContent = `-₹${discountInfo.amount.toLocaleString('en-IN')} (${discountInfo.code})`;
-    } else if (discountInfo.valid && discountInfo.isFreeShip) {
-      pageDiscountRow.style.display = 'flex';
-      pageDiscountEl.textContent = `FREE SHIPPING (${discountInfo.code})`;
+  if (pageEmptyEl) {
+    if (isEmpty) {
+      pageEmptyEl.hidden = false;
+      pageEmptyEl.style.display = '';
+      if (typeof window.getComputedStyle === 'function' && window.getComputedStyle(pageEmptyEl).display === 'none') {
+        pageEmptyEl.style.display = 'block';
+      }
+      const existingEmptyNotice = document.getElementById('pageCheckoutEmptyReconcileNotice');
+      if (existingEmptyNotice) existingEmptyNotice.remove();
+      const noticeHtml = buildReconcileNoticeHtml('pageCheckoutEmpty');
+      if (noticeHtml) {
+        pageEmptyEl.insertAdjacentHTML('afterbegin', noticeHtml);
+      }
     } else {
-      pageDiscountRow.style.display = 'none';
+      pageEmptyEl.hidden = true;
+      pageEmptyEl.style.display = 'none';
     }
   }
+
+  if (pageContainerEl && pageEmptyEl && !pageContainerEl.contains(pageEmptyEl)) {
+    pageContainerEl.style.display = isEmpty ? 'none' : '';
+  } else if (pageFormEl && pageEmptyEl) {
+    pageFormEl.style.display = isEmpty ? 'none' : '';
+  }
+
+  if (pageItemsListEl) {
+    if (isEmpty) {
+      pageItemsListEl.innerHTML = '';
+    } else {
+      const itemsHtml = cart.map(item => {
+        const safeTitle = escapeCartHtml(item.title || 'PANOOJA Jewellery');
+        const safeImg = escapeCartHtml(sanitizeCartImgUrl(item.img));
+        const safeSlug = encodeURIComponent(getCartItemSlug(item));
+        const unitPrice = Number(item.price || 0);
+        const qty = Math.max(1, parseInt(item.quantity, 10) || 1);
+        const lineTotal = unitPrice * qty;
+        return `
+          <div class="checkout-line-item">
+            <a href="/product/${escapeCartHtml(safeSlug)}" class="checkout-line-item-thumb">
+              <img src="${safeImg}" alt="${safeTitle}" class="checkout-line-item-img" referrerPolicy="no-referrer" data-fallback-src="/shell-pearl-pendant.webp" />
+            </a>
+            <div class="checkout-line-item-info">
+              <a href="/product/${escapeCartHtml(safeSlug)}" class="checkout-line-item-title">${safeTitle}</a>
+              <div class="checkout-line-item-meta">Qty ${qty} × ₹${unitPrice.toLocaleString('en-IN')}</div>
+            </div>
+            <div class="checkout-line-item-total">₹${lineTotal.toLocaleString('en-IN')}</div>
+          </div>
+        `;
+      }).join('');
+      pageItemsListEl.innerHTML = buildReconcileNoticeHtml('pageCheckout') + itemsHtml;
+    }
+  }
+
+  const { subtotal, discountInfo, shippingFee, grandTotal } = calculateCartTotals();
+
+  if (pageSubtotalEl) pageSubtotalEl.textContent = `₹${subtotal.toLocaleString('en-IN')}`;
+  renderDiscountSummaryRow(pageDiscountRow, null, pageDiscountEl, discountInfo, true);
   if (pageShippingEl) pageShippingEl.textContent = shippingFee === 0 ? 'FREE' : `₹${shippingFee}`;
   if (pageTotalEl) pageTotalEl.textContent = `₹${grandTotal.toLocaleString('en-IN')}`;
+
+  syncAllPromoUIs(discountInfo, subtotal);
+}
+
+// Render /cart (cart.html) with shipping bar, stock caps, /product/:slug links & coupons
+function renderLegacyCart() {
+  const legacyCartContainer = document.getElementById('cartContainer');
+  if (!legacyCartContainer) return;
+
+  const legacyEmptyMsg = document.getElementById('emptyCartMsg');
+  const legacyCartSummary = document.getElementById('cartSummary');
+  const legacySubtotalEl = document.getElementById('cartPageSubtotal');
+  const legacyDiscountRow = document.getElementById('cartPageDiscountRow');
+  const legacyDiscountEl = document.getElementById('cartPageDiscount');
+  const legacyShippingEl = document.getElementById('cartPageShipping');
+  const legacyTotalAmount = document.getElementById('cartTotalAmount');
+  const legacyShippingBar = document.getElementById('cartPageShippingBar');
+  const legacyShippingText = document.getElementById('cartPageShippingText');
+  const legacyShippingFill = document.getElementById('cartPageShippingFill');
+
+  const { subtotal, discountInfo, shippingFee, grandTotal } = calculateCartTotals();
+
+  updateShippingProgressBar(legacyShippingBar, legacyShippingText, legacyShippingFill, subtotal, discountInfo.isFreeShip);
+
+  const staleEmptyNotice = document.getElementById('cartPageEmptyReconcileNotice');
+  if (staleEmptyNotice) staleEmptyNotice.remove();
+
+  legacyCartContainer.innerHTML = '';
+  if (cart.length === 0) {
+    legacyCartContainer.classList.add('is-empty');
+    legacyCartContainer.style.display = 'none';
+    if (legacyEmptyMsg) {
+      legacyEmptyMsg.style.display = 'block';
+      const noticeHtml = buildReconcileNoticeHtml('cartPageEmpty');
+      if (noticeHtml) {
+        legacyEmptyMsg.insertAdjacentHTML('afterbegin', noticeHtml);
+      }
+    }
+    if (legacyCartSummary) legacyCartSummary.style.display = 'none';
+    syncAllPromoUIs(discountInfo, subtotal);
+    return;
+  }
+
+  legacyCartContainer.classList.remove('is-empty');
+  legacyCartContainer.style.display = '';
+  if (legacyEmptyMsg) legacyEmptyMsg.style.display = 'none';
+  if (legacyCartSummary) legacyCartSummary.style.display = 'block';
+
+  const noticeHtml = buildReconcileNoticeHtml('cartPage');
+  if (noticeHtml) {
+    legacyCartContainer.insertAdjacentHTML('beforeend', noticeHtml);
+  }
+
+  cart.forEach(item => {
+    const safePrice = Number(item.price || 0);
+    const maxQty = Math.max(1, getCartItemMaxQty(item));
+    const safeQty = Math.max(1, Math.min(maxQty, parseInt(item.quantity, 10) || 1));
+    const atMax = safeQty >= maxQty;
+    const safeImg = escapeCartHtml(sanitizeCartImgUrl(item.img));
+    const safeTitle = escapeCartHtml(item.title || 'PANOOJA Jewellery');
+    const safeId = escapeCartHtml(item.id || '');
+    const safeSlug = encodeURIComponent(getCartItemSlug(item));
+
+    const itemEl = document.createElement('div');
+    itemEl.className = 'cart-item';
+    itemEl.innerHTML = `
+      <a href="/product/${escapeCartHtml(safeSlug)}" class="cart-item-thumb-link">
+        <img src="${safeImg}" alt="${safeTitle}" class="cart-item-img" referrerPolicy="no-referrer" data-fallback-src="/shell-pearl-pendant.webp" />
+      </a>
+      <div class="cart-item-info">
+        <a href="/product/${escapeCartHtml(safeSlug)}" class="cart-item-title-link">
+          <h4 class="cart-item-title">${safeTitle}</h4>
+        </a>
+        <p class="cart-item-price">₹${safePrice.toLocaleString('en-IN')}</p>
+      </div>
+      <div class="cart-item-qty">
+        <button type="button" class="qty-btn" data-action="minus" data-id="${safeId}" aria-label="Decrease quantity of ${safeTitle}">−</button>
+        <span class="cart-item-qty-val">${safeQty}</span>
+        <button type="button" class="qty-btn" data-action="plus" data-id="${safeId}" aria-label="Increase quantity of ${safeTitle}"${atMax ? ' disabled="disabled"' : ''}>+</button>
+      </div>
+      <button type="button" class="remove-btn" data-id="${safeId}" aria-label="Remove ${safeTitle}">Remove</button>
+    `;
+    legacyCartContainer.appendChild(itemEl);
+  });
+
+  if (legacySubtotalEl) legacySubtotalEl.textContent = `₹${subtotal.toLocaleString('en-IN')}`;
+  renderDiscountSummaryRow(legacyDiscountRow, null, legacyDiscountEl, discountInfo, true);
+  if (legacyShippingEl) legacyShippingEl.textContent = shippingFee === 0 ? 'FREE' : `₹${shippingFee}`;
+  if (legacyTotalAmount) legacyTotalAmount.textContent = `₹${grandTotal.toLocaleString('en-IN')}`;
 
   syncAllPromoUIs(discountInfo, subtotal);
 }
@@ -837,13 +1333,14 @@ async function applyPromoCode(code, fromUserInput = false) {
   if (!cleanCode) {
     if (fromUserInput) {
       lastPromoFeedback = { type: 'error', message: 'Please enter a coupon code.' };
-      syncAllPromoUIs(calculateDiscount(cart.reduce((s, i) => s + i.price * i.quantity, 0)), cart.reduce((s, i) => s + i.price * i.quantity, 0));
+      const subtotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
+      syncAllPromoUIs(calculateDiscount(subtotal), subtotal);
     }
     return { ok: false };
   }
 
-  if (!liveOffersLoaded) {
-    await fetchLiveOffers();
+  if (!liveOffersLoaded || liveOffersFetchFailed || liveOffersMap.size === 0) {
+    await fetchLiveOffers(true);
   }
 
   const offer = liveOffersMap.get(cleanCode);
@@ -852,7 +1349,7 @@ async function applyPromoCode(code, fromUserInput = false) {
   if (!offer) {
     lastPromoFeedback = { type: 'error', message: 'This coupon code is invalid or expired.' };
     // Never silently drop an existing valid coupon when a newly entered code fails
-    saveCart();
+    saveCart({ preservePromoFeedback: true, preserveCartNotices: true });
     return { ok: false, error: lastPromoFeedback.message };
   }
 
@@ -864,7 +1361,7 @@ async function applyPromoCode(code, fromUserInput = false) {
     if (!fromUserInput && !appliedCoupon) {
       appliedCoupon = offer.code;
     }
-    saveCart();
+    saveCart({ preservePromoFeedback: true, preserveCartNotices: true });
     return { ok: false, error: msg };
   }
 
@@ -880,7 +1377,7 @@ async function applyPromoCode(code, fromUserInput = false) {
       const msg = `${offer.code} applies only to ${offer.appliesTo}. Add a matching item to use it.`;
       lastPromoFeedback = { type: 'error', message: msg };
       // Never remove existing applied coupon on category mismatch
-      saveCart();
+      saveCart({ preservePromoFeedback: true, preserveCartNotices: true });
       return { ok: false, error: msg };
     }
   }
@@ -892,8 +1389,8 @@ async function applyPromoCode(code, fromUserInput = false) {
     message: info.savingsText || `Coupon ${offer.code} applied!`
   };
 
-  saveCart();
-  ['promoInput', 'checkoutPromoInput', 'pagePromoInput'].forEach(id => {
+  saveCart({ preservePromoFeedback: true, preserveCartNotices: true });
+  ['promoInput', 'checkoutPromoInput', 'pagePromoInput', 'cartPagePromoInput'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = '';
   });
@@ -906,8 +1403,20 @@ function removePromoCode() {
   saveCart();
 }
 
+function normalizeIndianPhone(rawPhone) {
+  let digits = String(rawPhone || '').replace(/[^0-9]/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) {
+    digits = digits.slice(2);
+  } else if (digits.length === 11 && digits.startsWith('0')) {
+    digits = digits.slice(1);
+  }
+  return digits;
+}
+
 // Shared Checkout Form Reader & Validator (drawer modal + standalone checkout.html)
 function readAndValidateCheckoutFields(isPageCheckout = false) {
+  setCheckoutInlineMessage('', isPageCheckout);
+
   const prefix = isPageCheckout ? 'pageCheckout' : 'checkout';
   const nameInput = document.getElementById(`${prefix}Name`);
   const phoneInput = document.getElementById(`${prefix}Phone`);
@@ -917,6 +1426,11 @@ function readAndValidateCheckoutFields(isPageCheckout = false) {
   const cityInput = document.getElementById(`${prefix}City`);
   const stateInput = document.getElementById(`${prefix}State`);
   const pincodeInput = document.getElementById(`${prefix}Pincode`);
+
+  if (cart.length === 0) {
+    setCheckoutInlineMessage('Your shopping bag is empty. Please add items before checking out.', isPageCheckout, 'error');
+    return null;
+  }
 
   const name = nameInput ? nameInput.value.trim() : '';
   const phone = phoneInput ? phoneInput.value.trim() : '';
@@ -928,51 +1442,46 @@ function readAndValidateCheckoutFields(isPageCheckout = false) {
   const pincode = pincodeInput ? pincodeInput.value.trim() : '';
 
   if (!name) {
-    alert('Please enter your full name.');
+    setCheckoutInlineMessage('Please enter your full name.', isPageCheckout, 'error');
     if (nameInput) nameInput.focus();
     return null;
   }
 
-  const cleanPhone = phone.replace(/[^0-9]/g, '');
+  const cleanPhone = normalizeIndianPhone(phone);
   if (!cleanPhone || !/^[6-9]\d{9}$/.test(cleanPhone)) {
-    alert('Please enter a valid 10-digit Indian mobile / WhatsApp number (starting with 6, 7, 8, or 9).');
+    setCheckoutInlineMessage('Please enter a valid 10-digit Indian mobile / WhatsApp number (starting with 6, 7, 8, or 9).', isPageCheckout, 'error');
     if (phoneInput) phoneInput.focus();
     return null;
   }
 
   if (rawEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
-    alert('Please enter a valid email address or leave it blank.');
+    setCheckoutInlineMessage('Please enter a valid email address or leave it blank.', isPageCheckout, 'error');
     if (emailInput) emailInput.focus();
     return null;
   }
 
   if (!street) {
-    alert('Please enter your House/Flat & Street.');
+    setCheckoutInlineMessage('Please enter your House/Flat & Street.', isPageCheckout, 'error');
     if (streetInput) streetInput.focus();
     return null;
   }
 
   if (cityInput && !city) {
-    alert('Please enter your City.');
+    setCheckoutInlineMessage('Please enter your City.', isPageCheckout, 'error');
     cityInput.focus();
     return null;
   }
 
   if (stateInput && !state) {
-    alert('Please select your State.');
+    setCheckoutInlineMessage('Please select your State.', isPageCheckout, 'error');
     stateInput.focus();
     return null;
   }
 
   const cleanPincode = pincode.replace(/[^0-9]/g, '');
   if (!cleanPincode || !/^[1-9]\d{5}$/.test(cleanPincode)) {
-    alert('Please enter a valid 6-digit Indian delivery PIN code.');
+    setCheckoutInlineMessage('Please enter a valid 6-digit Indian delivery PIN code.', isPageCheckout, 'error');
     if (pincodeInput) pincodeInput.focus();
-    return null;
-  }
-
-  if (cart.length === 0) {
-    alert('Your shopping bag is empty.');
     return null;
   }
 
@@ -993,50 +1502,53 @@ function readAndValidateCheckoutFields(isPageCheckout = false) {
   };
 }
 
+function closeStatusModal(modal) {
+  if (!modal) return;
+  if (window.PanoojaDialog && typeof window.PanoojaDialog.close === 'function') {
+    window.PanoojaDialog.close(modal);
+  }
+  modal.remove();
+}
+
 // Confirmation screen shown after tapping Order via WhatsApp (keeps bag intact until user taps "I've sent my order")
-function showWhatsappConfirmationScreen({ inquiryRef, total, waUrl, popupBlocked = false }) {
+function showWhatsappConfirmationScreen({ inquiryRef, total, waUrl, popupBlocked = false, triggerEl = null }) {
   const existing = document.getElementById('whatsappOrderConfirmModal');
-  if (existing) existing.remove();
+  if (existing) closeStatusModal(existing);
 
   const businessHours = getPanoojaBusinessHours();
   const modal = document.createElement('div');
   modal.id = 'whatsappOrderConfirmModal';
+  modal.className = 'status-modal-backdrop';
   modal.setAttribute('role', 'dialog');
   modal.setAttribute('aria-modal', 'true');
   modal.setAttribute('aria-labelledby', 'waConfirmTitle');
-  modal.style.cssText = `
-    position: fixed; inset: 0; background: rgba(5,5,5,0.82); backdrop-filter: blur(6px);
-    display: flex; align-items: center; justify-content: center; z-index: 9999; padding: 20px;
-  `;
 
   const blockedNotice = popupBlocked
-    ? `<div id="waPopupBlockedNotice" style="background: #FEF3C7; border: 1px solid #F59E0B; color: #92400E; padding: 10px 12px; border-radius: 6px; font-size: 0.84rem; line-height: 1.45; margin-bottom: 14px; text-align: left;">
+    ? `<div id="waPopupBlockedNotice" class="status-modal-notice" role="alert">
         Your browser blocked the automatic WhatsApp pop-up. Tap <strong>Open WhatsApp to send your order</strong> below to continue.
       </div>`
     : '';
 
   modal.innerHTML = `
-    <div style="background: #FFFFFF; max-width: 480px; width: 100%; border-radius: 8px; padding: 34px 26px; text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,0.3); border: 1px solid #D9DEE7;">
-      <div style="width: 56px; height: 56px; background: rgba(37, 211, 102, 0.12); border: 2px solid #25D366; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px; color: #1EBE5D; font-size: 1.6rem;">
-        ✓
-      </div>
-      <h3 id="waConfirmTitle" style="font-family: var(--font-serif); font-size: 1.85rem; color: #050505; margin: 0 0 10px;">Send Your Order on WhatsApp</h3>
-      <p style="font-size: 0.92rem; color: #242424; margin: 0 0 16px; line-height: 1.55;">
+    <div class="status-modal-card">
+      <div class="status-modal-icon is-whatsapp" aria-hidden="true">✓</div>
+      <h3 id="waConfirmTitle" class="status-modal-title">Send Your Order on WhatsApp</h3>
+      <p class="status-modal-desc">
         We keep your bag saved here until you confirm below. Once sent on WhatsApp, we&rsquo;ll confirm stock and share UPI payment details within <strong>${escapeCartHtml(businessHours)}</strong>.
       </p>
       ${blockedNotice}
-      <div style="background: #F5F6F8; border: 1px solid #D9DEE7; border-radius: 6px; padding: 12px 14px; text-align: left; font-size: 0.84rem; margin-bottom: 20px; line-height: 1.7; color: #242424;">
+      <div class="status-modal-summary">
         <div><strong>Reference:</strong> #${escapeCartHtml(inquiryRef)}</div>
-        <div><strong>Estimated Total:</strong> ₹${Number(total || 0).toLocaleString('en-IN')} <span style="color:#6B7280;">(Inclusive of all taxes)</span></div>
+        <div><strong>Estimated Total:</strong> ₹${Number(total || 0).toLocaleString('en-IN')} <span class="status-modal-tax-note">(Inclusive of all taxes)</span></div>
       </div>
-      <div style="display: flex; flex-direction: column; gap: 10px;">
-        <a href="${escapeCartHtml(waUrl)}" target="_blank" rel="noopener noreferrer" id="waConfirmOpenLink" class="button button-whatsapp" style="width: 100%; text-decoration: none;">
+      <div class="status-modal-actions">
+        <a href="${escapeCartHtml(waUrl)}" target="_blank" rel="noopener noreferrer" id="waConfirmOpenLink" class="button button-whatsapp status-modal-btn">
           Open WhatsApp to send your order
         </a>
-        <button type="button" class="button button-primary" id="waConfirmSentBtn" style="width: 100%;">
+        <button type="button" class="button button-primary status-modal-btn" id="waConfirmSentBtn">
           I&rsquo;ve sent my order
         </button>
-        <button type="button" class="button button-secondary" id="waConfirmCloseBtn" style="width: 100%;">
+        <button type="button" class="button button-secondary status-modal-btn" id="waConfirmCloseBtn">
           Keep Bag &amp; Go Back
         </button>
       </div>
@@ -1045,36 +1557,39 @@ function showWhatsappConfirmationScreen({ inquiryRef, total, waUrl, popupBlocked
 
   document.body.appendChild(modal);
 
+  if (window.PanoojaDialog && typeof window.PanoojaDialog.open === 'function') {
+    window.PanoojaDialog.open(modal, triggerEl, () => closeStatusModal(modal));
+  }
+
   const sentBtn = document.getElementById('waConfirmSentBtn');
   if (sentBtn) {
     sentBtn.addEventListener('click', () => {
       cart = [];
       appliedCoupon = null;
       saveCart();
-      modal.remove();
+      closeStatusModal(modal);
     });
   }
   const closeBtn = document.getElementById('waConfirmCloseBtn');
   if (closeBtn) {
-    closeBtn.addEventListener('click', () => modal.remove());
+    closeBtn.addEventListener('click', () => closeStatusModal(modal));
   }
   modal.addEventListener('click', (e) => {
-    if (e.target === modal) modal.remove();
+    if (e.target === modal) closeStatusModal(modal);
   });
 }
 
-// Generate formatted WhatsApp Order Text and Redirect
-function orderViaWhatsApp(isPageCheckout = false) {
+// Generate formatted WhatsApp Order Text, validate server-side first, then launch WhatsApp safely
+async function orderViaWhatsApp(isPageCheckout = false) {
   const details = readAndValidateCheckoutFields(isPageCheckout);
   if (!details) return;
 
   const { name, cleanPhone, email, street, landmark, city, state, cleanPincode, fullAddress } = details;
+  const waBtn = isPageCheckout
+    ? document.getElementById('pageCheckoutWhatsappBtn')
+    : document.getElementById('checkoutWhatsappBtn');
 
-  const subtotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-  const discountInfo = calculateDiscount(subtotal);
-  const isFreeShipping = subtotal >= FREE_SHIPPING_THRESHOLD || discountInfo.isFreeShip;
-  const shippingFee = (subtotal === 0 || isFreeShipping) ? 0 : STANDARD_SHIPPING_FEE;
-  const grandTotal = Math.max(0, subtotal - discountInfo.amount + shippingFee);
+  const { subtotal, discountInfo, shippingFee, grandTotal } = calculateCartTotals();
   const inquiryRef = 'INQ-' + Date.now().toString(36).toUpperCase() + '-' + Math.floor(100 + Math.random() * 900);
 
   let itemsListText = '';
@@ -1112,10 +1627,16 @@ ${discountLine}• Pan-India Delivery (2–5 business days): ${shippingFee === 0
 Please confirm stock and share UPI payment details!`;
 
   const waUrl = `https://wa.me/${PANOOJA_WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
+  const originalBtnHtml = waBtn ? waBtn.innerHTML : '';
 
-  // Record inquiry on server (non-blocking, works without Razorpay keys)
+  if (waBtn) {
+    waBtn.disabled = true;
+    waBtn.textContent = 'Checking stock & confirming...';
+  }
+
+  // Await server-side stock/price/coupon check BEFORE opening WhatsApp
   try {
-    fetch('/api/create-order', {
+    const orderRes = await fetch('/api/create-order', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1128,22 +1649,54 @@ Please confirm stock and share UPI payment details!`;
         customer_email: email,
         delivery_address: fullAddress
       })
-    }).catch(e => console.debug('Inquiry record note:', e));
-  } catch (e) {}
+    });
+
+    if (orderRes.status === 400) {
+      const errData = await orderRes.json().catch(() => ({}));
+      setCheckoutInlineMessage(
+        errData.error || 'Please review your shopping bag items and try again.',
+        isPageCheckout,
+        'error'
+      );
+      if (waBtn) {
+        waBtn.disabled = false;
+        waBtn.innerHTML = originalBtnHtml;
+      }
+      return;
+    }
+  } catch (e) {
+    // Graceful fallback to direct WhatsApp inquiry on network/5xx error
+    console.debug('Inquiry pre-check fallback note:', e);
+  }
+
+  if (waBtn) {
+    waBtn.disabled = false;
+    waBtn.innerHTML = originalBtnHtml;
+  }
 
   // Open WhatsApp safely and detect popup blocking without alert()
   let popupBlocked = false;
   try {
-    const waWin = window.open(waUrl, '_blank', 'noopener,noreferrer');
+    const waWin = window.open('', '_blank');
     if (!waWin || waWin.closed || typeof waWin.closed === 'undefined') {
       popupBlocked = true;
+    } else {
+      try { waWin.opener = null; } catch (err) {}
+      waWin.location.href = waUrl;
     }
   } catch (e) {
     popupBlocked = true;
   }
 
-  if (!isPageCheckout) closeCheckoutModal();
-  showWhatsappConfirmationScreen({ inquiryRef, total: grandTotal, waUrl, popupBlocked });
+  const returnTrigger = isPageCheckout ? waBtn : document.getElementById('navCart');
+  if (!isPageCheckout) closeCheckoutModal({ restoreFocus: false });
+  showWhatsappConfirmationScreen({
+    inquiryRef,
+    total: grandTotal,
+    waUrl,
+    popupBlocked,
+    triggerEl: returnTrigger
+  });
 }
 
 // =============================================================
@@ -1151,7 +1704,7 @@ Please confirm stock and share UPI payment details!`;
 // =============================================================
 async function payWithRazorpay(isPageCheckout = false) {
   if (!isOnlinePaymentsEnabled()) {
-    alert('Online card/UPI checkout is currently unavailable. Please complete your order via WhatsApp.');
+    setCheckoutInlineMessage('Online card/UPI checkout is currently unavailable. Please complete your order via WhatsApp.', isPageCheckout, 'error');
     return;
   }
 
@@ -1159,17 +1712,12 @@ async function payWithRazorpay(isPageCheckout = false) {
   const details = readAndValidateCheckoutFields(isPageCheckout);
   if (!details) return;
 
-  const { name, cleanPhone, email, fullAddress } = details;
-
-  const subtotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-  const discountInfo = calculateDiscount(subtotal);
-  const isFreeShipping = subtotal >= FREE_SHIPPING_THRESHOLD || discountInfo.isFreeShip;
-  const shippingFee = (subtotal === 0 || isFreeShipping) ? 0 : STANDARD_SHIPPING_FEE;
-  const grandTotal = Math.max(0, subtotal - discountInfo.amount + shippingFee);
+  const { name, cleanPhone, email, fullAddress, cleanPincode } = details;
+  const { discountInfo, grandTotal } = calculateCartTotals();
 
   // Minimum amount validation: 100 paise (₹1)
   if (grandTotal < 1) {
-    alert('Invalid order amount. Minimum checkout amount is ₹1.');
+    setCheckoutInlineMessage('Invalid order amount. Minimum checkout amount is ₹1.', isPageCheckout, 'error');
     return;
   }
 
@@ -1184,7 +1732,7 @@ async function payWithRazorpay(isPageCheckout = false) {
     try {
       await loadRazorpayScript();
     } catch (err) {
-      alert('Unable to load Razorpay checkout SDK. Please check your internet connection.');
+      setCheckoutInlineMessage('Unable to load Razorpay checkout SDK. Please check your internet connection.', isPageCheckout, 'error');
       if (btnEl) {
         btnEl.disabled = false;
         btnEl.innerHTML = originalBtnText;
@@ -1217,7 +1765,7 @@ async function payWithRazorpay(isPageCheckout = false) {
       })
     });
 
-    const orderData = await orderRes.json();
+    const orderData = await orderRes.json().catch(() => ({}));
 
     if (!orderRes.ok || !orderData.ok) {
       throw new Error(orderData.error || 'Failed to initialize payment order on server.');
@@ -1238,7 +1786,7 @@ async function payWithRazorpay(isPageCheckout = false) {
         email: clientEmail || ''
       },
       notes: {
-        address: fullAddress
+        address: fullAddress.slice(0, 256)
       },
       theme: {
         color: '#1B69E8'
@@ -1272,44 +1820,39 @@ async function payWithRazorpay(isPageCheckout = false) {
             })
           });
 
-          const verifyData = await verifyRes.json();
+          const verifyData = await verifyRes.json().catch(() => ({}));
 
           if (verifyRes.ok && verifyData.ok) {
             // Payment verified successfully!
             cart = [];
             appliedCoupon = null;
             saveCart();
-            closeCheckoutModal();
+            if (!isPageCheckout) closeCheckoutModal({ restoreFocus: false });
 
             showPaymentSuccessDialog({
               orderId: paymentResponse.razorpay_order_id,
               paymentId: paymentResponse.razorpay_payment_id,
               amount: grandTotal,
               name: name,
-              phone: phone,
-              address: address,
-              pincode: pincode
+              phone: cleanPhone,
+              address: fullAddress,
+              pincode: cleanPincode,
+              triggerEl: isPageCheckout ? btnEl : document.getElementById('navCart')
             });
 
             if (isPageCheckout) {
-              const msgEl = document.getElementById('pageCheckoutMessage');
-              if (msgEl) {
-                msgEl.textContent = `✓ Payment Verified! Order ID: ${paymentResponse.razorpay_order_id}`;
-                msgEl.style.color = '#10B981';
-              }
+              setCheckoutInlineMessage(`✓ Payment Verified! Order ID: ${paymentResponse.razorpay_order_id}`, true, 'success');
             }
-
           } else {
-            alert('Payment Signature Verification Failed: ' + (verifyData.error || 'Please contact PANOOJA support.'));
+            setCheckoutInlineMessage('Payment Signature Verification Failed: ' + (verifyData.error || 'Please contact PANOOJA support.'), isPageCheckout, 'error');
             if (btnEl) {
               btnEl.disabled = false;
               btnEl.innerHTML = originalBtnText;
             }
           }
-
         } catch (verifyErr) {
           console.error('Payment verification error:', verifyErr);
-          alert('Network error while verifying payment: ' + verifyErr.message);
+          setCheckoutInlineMessage('Network error while verifying payment: ' + verifyErr.message, isPageCheckout, 'error');
           if (btnEl) {
             btnEl.disabled = false;
             btnEl.innerHTML = originalBtnText;
@@ -1324,7 +1867,7 @@ async function payWithRazorpay(isPageCheckout = false) {
     rzp.on('payment.failed', function(failureResponse) {
       console.error('Razorpay Payment Failed:', failureResponse.error);
       const errDesc = failureResponse.error ? failureResponse.error.description : 'Transaction cancelled or declined.';
-      alert(`Payment Incomplete: ${errDesc}`);
+      setCheckoutInlineMessage(`Payment Incomplete: ${errDesc}`, isPageCheckout, 'error');
       if (btnEl) {
         btnEl.disabled = false;
         btnEl.innerHTML = originalBtnText;
@@ -1332,10 +1875,9 @@ async function payWithRazorpay(isPageCheckout = false) {
     });
 
     rzp.open();
-
   } catch (err) {
     console.error('Razorpay Checkout Init Error:', err);
-    alert('Unable to start payment checkout: ' + err.message);
+    setCheckoutInlineMessage('Unable to start payment checkout: ' + err.message, isPageCheckout, 'error');
     if (btnEl) {
       btnEl.disabled = false;
       btnEl.innerHTML = originalBtnText;
@@ -1352,8 +1894,8 @@ function loadRazorpayScript() {
     const script = document.createElement('script');
     script.src = 'https://checkout.razorpay.com/v1/checkout.js';
     script.async = true;
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error('Failed to load Razorpay SDK'));
+    script.addEventListener('load', () => resolve());
+    script.addEventListener('error', () => reject(new Error('Failed to load Razorpay SDK')));
     document.head.appendChild(script);
   });
 }
@@ -1361,46 +1903,53 @@ function loadRazorpayScript() {
 // Payment Success Confirmation Modal
 function showPaymentSuccessDialog(details) {
   const existing = document.getElementById('paymentSuccessModal');
-  if (existing) existing.remove();
+  if (existing) closeStatusModal(existing);
 
   const modal = document.createElement('div');
   modal.id = 'paymentSuccessModal';
-  modal.style.cssText = `
-    position: fixed; inset: 0; background: rgba(5,5,5,0.85); backdrop-filter: blur(6px);
-    display: flex; align-items: center; justify-content: center; z-index: 9999; padding: 20px;
-    animation: fadeIn 0.3s ease;
-  `;
+  modal.className = 'status-modal-backdrop';
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
+  modal.setAttribute('aria-labelledby', 'paymentSuccessTitle');
 
   modal.innerHTML = `
-    <div style="background: #FFFFFF; max-width: 500px; width: 100%; border-radius: 8px; padding: 36px 28px; text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,0.3); border: 1px solid #D9DEE7;">
-      <div style="width: 60px; height: 60px; background: rgba(16, 185, 129, 0.1); border: 2px solid #10B981; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 18px; color: #10B981; font-size: 1.8rem;">
-        ✓
-      </div>
-      <h3 style="font-family: var(--font-serif); font-size: 2rem; color: #050505; margin: 0 0 8px;">Payment Successful!</h3>
-      <p style="font-size: 0.95rem; color: #242424; margin: 0 0 20px; line-height: 1.5;">Thank you for shopping with PANOOJA. Your order has been placed and will be dispatched within 24 hours.</p>
+    <div class="status-modal-card">
+      <div class="status-modal-icon is-success" aria-hidden="true">✓</div>
+      <h3 id="paymentSuccessTitle" class="status-modal-title">Payment Successful!</h3>
+      <p class="status-modal-desc">Thank you for shopping with PANOOJA. Your order has been placed and will be dispatched within 24 hours.</p>
       
-      <div style="background: #F5F6F8; border: 1px solid #D9DEE7; border-radius: 6px; padding: 16px; text-align: left; font-size: 0.85rem; margin-bottom: 24px; line-height: 1.8; color: #242424;">
+      <div class="status-modal-summary">
         <div><strong>Order ID:</strong> ${escapeCartHtml(details.orderId)}</div>
         <div><strong>Payment ID:</strong> ${escapeCartHtml(details.paymentId)}</div>
         <div><strong>Amount Paid:</strong> ₹${Number(details.amount || 0).toLocaleString('en-IN')}</div>
         <div><strong>Customer:</strong> ${escapeCartHtml(details.name)} (${escapeCartHtml(details.phone)})</div>
+        ${details.address ? `<div><strong>Delivery Address:</strong> ${escapeCartHtml(details.address)}</div>` : ''}
       </div>
 
-      <button type="button" class="button button-primary" id="successModalCloseBtn" style="width: 100%;">
-        Continue Exploring
-      </button>
+      <div class="status-modal-actions">
+        <button type="button" class="button button-primary status-modal-btn" id="successModalCloseBtn">
+          Continue Exploring
+        </button>
+      </div>
     </div>
   `;
 
   document.body.appendChild(modal);
 
+  if (window.PanoojaDialog && typeof window.PanoojaDialog.open === 'function') {
+    window.PanoojaDialog.open(modal, details.triggerEl || null, () => closeStatusModal(modal));
+  }
+
   const closeBtn = document.getElementById('successModalCloseBtn');
   if (closeBtn) {
     closeBtn.addEventListener('click', () => {
-      modal.remove();
+      closeStatusModal(modal);
       window.location.href = '/#shop';
     });
   }
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) closeStatusModal(modal);
+  });
 }
 
 // DOM Setup
@@ -1419,7 +1968,10 @@ document.addEventListener('DOMContentLoaded', () => {
       } else {
         document.body.classList.remove('menu-open');
       }
-      openCartDrawer();
+      const trigger = e.currentTarget && e.currentTarget.id === 'mobileMenuBagBtn'
+        ? document.getElementById('navCart')
+        : e.currentTarget;
+      openCartDrawer(trigger);
     } else {
       window.location.href = '/cart';
     }
@@ -1445,11 +1997,11 @@ document.addEventListener('DOMContentLoaded', () => {
   // Drawer Close Button & Backdrop
   const closeCartBtn = document.getElementById('closeCartDrawer');
   if (closeCartBtn) {
-    closeCartBtn.addEventListener('click', closeCartDrawer);
+    closeCartBtn.addEventListener('click', () => closeCartDrawer());
   }
   const cartBackdrop = document.getElementById('cartDrawerBackdrop');
   if (cartBackdrop) {
-    cartBackdrop.addEventListener('click', closeCartDrawer);
+    cartBackdrop.addEventListener('click', () => closeCartDrawer());
   }
 
   // Continue shopping button inside empty drawer
@@ -1465,20 +2017,27 @@ document.addEventListener('DOMContentLoaded', () => {
   if (drawerItems) {
     drawerItems.addEventListener('click', (e) => {
       const qtyBtn = e.target.closest('.drawer-qty-btn');
-      if (qtyBtn) {
+      if (qtyBtn && !qtyBtn.disabled) {
         const id = qtyBtn.getAttribute('data-id');
         const action = qtyBtn.getAttribute('data-action');
         const item = cart.find(i => i.id === id);
         if (item) {
+          const maxQty = Math.max(1, getCartItemMaxQty(item));
           if (action === 'plus') {
-            item.quantity++;
+            if (item.quantity < maxQty) {
+              item.quantity++;
+              saveCart();
+            } else {
+              lastCartNotices = [`Maximum available quantity (${maxQty}) reached for "${item.title}".`];
+              renderCartDrawer();
+            }
           } else if (action === 'minus') {
             item.quantity--;
             if (item.quantity <= 0) {
               cart = cart.filter(i => i.id !== id);
             }
+            saveCart();
           }
-          saveCart();
         }
         return;
       }
@@ -1492,7 +2051,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Promo Code Box Listeners (Cart Drawer, Checkout Modal, and checkout.html)
+  // Promo Code Box Listeners (Cart Drawer, Checkout Modal, checkout.html, and cart.html)
   const bindPromoControl = (inputId, applyId, removeId) => {
     const input = document.getElementById(inputId);
     const applyBtn = document.getElementById(applyId);
@@ -1503,6 +2062,7 @@ document.addEventListener('DOMContentLoaded', () => {
       input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
+          e.stopPropagation();
           applyPromoCode(input.value, true);
         }
       });
@@ -1515,6 +2075,7 @@ document.addEventListener('DOMContentLoaded', () => {
   bindPromoControl('promoInput', 'applyPromoBtn', 'removePromoBtn');
   bindPromoControl('checkoutPromoInput', 'checkoutApplyPromoBtn', 'checkoutRemovePromoBtn');
   bindPromoControl('pagePromoInput', 'pageApplyPromoBtn', 'pageRemovePromoBtn');
+  bindPromoControl('cartPagePromoInput', 'cartPageApplyPromoBtn', 'cartPageRemovePromoBtn');
 
   // Delegated click handler for clickable "Available Coupons" chips
   document.addEventListener('click', (e) => {
@@ -1530,28 +2091,50 @@ document.addEventListener('DOMContentLoaded', () => {
   // Open Checkout Modal from Drawer
   const openCheckoutBtn = document.getElementById('openCheckoutModalBtn');
   if (openCheckoutBtn) {
-    openCheckoutBtn.addEventListener('click', openCheckoutModal);
+    openCheckoutBtn.addEventListener('click', () => openCheckoutModal(openCheckoutBtn));
   }
 
   // Checkout Modal Close & Backdrop
   const closeCheckoutBtn = document.getElementById('closeCheckoutModal');
   if (closeCheckoutBtn) {
-    closeCheckoutBtn.addEventListener('click', closeCheckoutModal);
+    closeCheckoutBtn.addEventListener('click', () => closeCheckoutModal());
   }
   const checkoutBackdrop = document.getElementById('checkoutModalBackdrop');
   if (checkoutBackdrop) {
-    checkoutBackdrop.addEventListener('click', closeCheckoutModal);
+    checkoutBackdrop.addEventListener('click', () => closeCheckoutModal());
   }
 
-  // Prevent native form submission on drawer & standalone checkout forms
-  const drawerCheckoutForm = document.getElementById('drawerCheckoutForm');
-  if (drawerCheckoutForm) {
-    drawerCheckoutForm.addEventListener('submit', (e) => e.preventDefault());
-  }
-  const pageCheckoutForm = document.getElementById('pageCheckoutForm');
-  if (pageCheckoutForm) {
-    pageCheckoutForm.addEventListener('submit', (e) => e.preventDefault());
-  }
+  // Handle Enter-key form submit cleanly on drawer & standalone checkout forms
+  const bindCheckoutForm = (formEl, isPage) => {
+    if (!formEl) return;
+    formEl.noValidate = true;
+    formEl.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (document.activeElement && /PromoInput$/i.test(document.activeElement.id || '')) {
+        return;
+      }
+      const onlineBtn = isPage
+        ? document.getElementById('pageCheckoutOnlineBtn')
+        : document.getElementById('checkoutOnlineBtn');
+      const waBtn = isPage
+        ? document.getElementById('pageCheckoutWhatsappBtn')
+        : document.getElementById('checkoutWhatsappBtn');
+
+      if (isOnlinePaymentsEnabled() && onlineBtn && !onlineBtn.disabled && onlineBtn.style.display !== 'none') {
+        payWithRazorpay(isPage);
+      } else if (waBtn && !waBtn.disabled) {
+        orderViaWhatsApp(isPage);
+      } else {
+        readAndValidateCheckoutFields(isPage);
+      }
+    });
+    formEl.addEventListener('input', () => {
+      setCheckoutInlineMessage('', isPage);
+    });
+  };
+
+  bindCheckoutForm(document.getElementById('drawerCheckoutForm'), false);
+  bindCheckoutForm(document.getElementById('pageCheckoutForm'), true);
 
   // Wire up page-level checkout summary & actions directly (avoids inline scripts in checkout.html)
   renderPageCheckout();
@@ -1581,86 +2164,56 @@ document.addEventListener('DOMContentLoaded', () => {
       e.preventDefault();
       const rawPrice = btn.getAttribute('data-price') || '0';
       const cleanPrice = parseInt(String(rawPrice).replace(/[^0-9]/g, ''), 10) || 0;
+      const rawStock = btn.getAttribute('data-stock');
+      const parsedStock = rawStock !== null && rawStock !== '' ? parseInt(rawStock, 10) : null;
       const product = {
         id: btn.getAttribute('data-id') || ('p_' + Date.now()),
+        sku: btn.getAttribute('data-id') || '',
+        slug: btn.getAttribute('data-slug') || '',
         title: btn.getAttribute('data-title') || 'PANOOJA Everyday Jewellery',
         price: cleanPrice,
         img: btn.getAttribute('data-img') || '/shell-pearl-pendant.webp',
-        category: btn.getAttribute('data-category') || 'Jewellery'
+        category: btn.getAttribute('data-category') || 'Jewellery',
+        stock: Number.isNaN(parsedStock) ? null : parsedStock
       };
-      addToCart(product);
+      addToCart(product, btn);
     }
   });
 
-  // Support for legacy standalone cart.html if accessed directly
+  // Support for standalone /cart (cart.html)
   const legacyCartContainer = document.getElementById('cartContainer');
   if (legacyCartContainer) {
-    const legacyEmptyMsg = document.getElementById('emptyCartMsg');
-    const legacyCartSummary = document.getElementById('cartSummary');
-    const legacyTotalAmount = document.getElementById('cartTotalAmount');
-
-    function renderLegacyCart() {
-      legacyCartContainer.innerHTML = '';
-      if (cart.length === 0) {
-        if (legacyEmptyMsg) legacyEmptyMsg.style.display = 'block';
-        if (legacyCartSummary) legacyCartSummary.style.display = 'none';
-        return;
-      }
-      if (legacyEmptyMsg) legacyEmptyMsg.style.display = 'none';
-      if (legacyCartSummary) legacyCartSummary.style.display = 'block';
-
-      let total = 0;
-      cart.forEach(item => {
-        const safePrice = Number(item.price || 0);
-        const safeQty = Math.max(1, parseInt(item.quantity, 10) || 1);
-        const safeImg = escapeCartHtml(sanitizeCartImgUrl(item.img));
-        const safeTitle = escapeCartHtml(item.title || 'PANOOJA Jewellery');
-        const safeId = escapeCartHtml(item.id || '');
-        total += safePrice * safeQty;
-        const itemEl = document.createElement('div');
-        itemEl.className = 'cart-item';
-        itemEl.innerHTML = `
-          <img src="${safeImg}" alt="${safeTitle}" referrerPolicy="no-referrer" style="width: 80px; height: 100px; object-fit: cover; border-radius: 4px;">
-          <div style="flex: 1;">
-            <h4 style="margin: 0; color: var(--black); font-family: var(--font-serif); font-size: 1.2rem;">${safeTitle}</h4>
-            <p style="margin: 5px 0; color: var(--charcoal); font-weight: 600;">₹${safePrice.toLocaleString('en-IN')}</p>
-          </div>
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <button class="qty-btn" data-action="minus" data-id="${safeId}" style="min-width: 44px; min-height: 44px; padding: 4px 10px; border: 1px solid var(--light-grey); background: var(--soft-cool-white); cursor: pointer;">-</button>
-            <span>${safeQty}</span>
-            <button class="qty-btn" data-action="plus" data-id="${safeId}" style="min-width: 44px; min-height: 44px; padding: 4px 10px; border: 1px solid var(--light-grey); background: var(--soft-cool-white); cursor: pointer;">+</button>
-          </div>
-          <button class="remove-btn" data-id="${safeId}" style="min-height: 44px; padding: 0 8px; border: none; background: transparent; color: #DC2626; cursor: pointer; text-decoration: underline;">Remove</button>
-        `;
-        legacyCartContainer.appendChild(itemEl);
-      });
-      if (legacyTotalAmount) legacyTotalAmount.textContent = '₹' + total.toLocaleString('en-IN');
-    }
-
     renderLegacyCart();
 
     legacyCartContainer.addEventListener('click', (e) => {
       const qBtn = e.target.closest('.qty-btn');
-      if (qBtn) {
+      if (qBtn && !qBtn.disabled) {
         const id = qBtn.getAttribute('data-id');
         const action = qBtn.getAttribute('data-action');
         const item = cart.find(i => i.id === id);
         if (item) {
-          if (action === 'plus') item.quantity++;
-          else if (action === 'minus') {
+          const maxQty = Math.max(1, getCartItemMaxQty(item));
+          if (action === 'plus') {
+            if (item.quantity < maxQty) {
+              item.quantity++;
+              saveCart();
+            } else {
+              lastCartNotices = [`Maximum available quantity (${maxQty}) reached for "${item.title}".`];
+              renderLegacyCart();
+            }
+          } else if (action === 'minus') {
             item.quantity--;
             if (item.quantity <= 0) cart = cart.filter(i => i.id !== id);
+            saveCart();
           }
-          saveCart();
-          renderLegacyCart();
         }
+        return;
       }
       const rBtn = e.target.closest('.remove-btn');
       if (rBtn) {
         const id = rBtn.getAttribute('data-id');
         cart = cart.filter(i => i.id !== id);
         saveCart();
-        renderLegacyCart();
       }
     });
   }
@@ -1671,12 +2224,16 @@ window.payWithRazorpay = payWithRazorpay;
 window.payOnlineCashfree = payWithRazorpay; // Backward compatibility alias
 window.openCartDrawer = openCartDrawer;
 window.closeCartDrawer = closeCartDrawer;
+window.closeCheckoutModal = closeCheckoutModal;
 window.addToCart = addToCart;
 window.orderViaWhatsApp = orderViaWhatsApp;
 window.renderPageCheckout = renderPageCheckout;
+window.renderLegacyCart = renderLegacyCart;
 window.applyPromoCode = applyPromoCode;
 window.removePromoCode = removePromoCode;
 window.calculateDiscount = calculateDiscount;
 window.getPublicLiveOffers = getPublicLiveOffers;
 window.getFeaturedPublicOffer = getFeaturedPublicOffer;
 window.syncPaymentModeUI = syncPaymentModeUI;
+window.syncHomepagePromoSection = syncHomepagePromoSection;
+window.reconcileCartWithCatalog = reconcileCartWithCatalog;
