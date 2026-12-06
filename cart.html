@@ -5,15 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Your Bag — PANOOJA | Waterproof &amp; Anti-Tarnish Jewellery India</title>
   <meta name="description" content="View your PANOOJA shopping bag. Waterproof, anti-tarnish jewellery with free shipping on orders above ₹799." />
+  <meta name="robots" content="noindex, nofollow" />
   <meta name="theme-color" content="#050505" />
   
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://docs.google.com" crossorigin>
+  <link rel="preconnect" href="https://lh3.googleusercontent.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   
-  <link rel="stylesheet" href="/styles.css?v=19" />
+  <link rel="stylesheet" href="/styles.css?v=20" />
   <!-- Google Identity Services (Sign in with Google / Gmail) -->
   <meta name="google-signin-client_id" content="63300831514-5qg0db4qmdnfa5g4vkfqh339e3asriv2.apps.googleusercontent.com" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -47,7 +50,7 @@
     </nav>
 
     <a class="brand" href="/" aria-label="PANOOJA Home">
-      <img src="/panooja-logo-transparent.png" alt="PANOOJA" class="header-logo" data-fallback-src="/logo.png" />
+      <img src="/panooja-logo-transparent.png" alt="PANOOJA" width="450" height="157" class="header-logo" data-fallback-src="/logo.png" />
     </a>
 
     <div class="header-actions">
@@ -68,7 +71,7 @@
     <div class="mobile-menu-topbar">
       <button type="button" class="mobile-menu-close" id="mobileMenuCloseBtn" aria-label="Close menu">&times;</button>
       <a class="mobile-menu-brand" href="/" aria-label="PANOOJA Home">
-        <img src="/panooja-logo-transparent.png" alt="PANOOJA" class="header-logo" data-fallback-src="/logo.png" />
+        <img src="/panooja-logo-transparent.png" alt="PANOOJA" width="450" height="157" class="header-logo" data-fallback-src="/logo.png" />
       </a>
       <a href="/cart" class="mobile-menu-bag" id="mobileMenuBagBtn" aria-label="Open bag, 0 items">
         <svg class="cart-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line><path d="M16 10a4 4 0 0 1-8 0"></path></svg>
@@ -114,25 +117,65 @@
         <h1>Your Selected Pieces</h1>
       </div>
       
-      <div id="cartContainer" class="cart-container reveal">
-        <!-- Injected via JS -->
+      <div id="cartContainer" class="cart-container reveal"></div>
+      
+      <div id="cartSummary" class="cart-summary reveal" style="display: none;">
+        <!-- Free Shipping Progress Bar -->
+        <div class="shipping-progress-container cart-page-shipping-bar" id="cartPageShippingBar">
+          <div class="shipping-progress-text" id="cartPageShippingText">Add ₹799 more for FREE Shipping!</div>
+          <div class="shipping-progress-bar">
+            <div class="shipping-progress-fill" id="cartPageShippingFill"></div>
+          </div>
+        </div>
+
+        <!-- Promo Code Box -->
+        <div class="promo-box checkout-promo-box cart-page-promo-box">
+          <div class="promo-input-row">
+            <input type="text" id="cartPagePromoInput" placeholder="Apply Coupon Code" aria-label="Apply Coupon Code" autocomplete="off" />
+            <button type="button" id="cartPageApplyPromoBtn" class="button button-secondary">Apply</button>
+          </div>
+          <div class="promo-applied-tag" id="cartPagePromoAppliedTag" style="display: none;">
+            <span class="promo-code-name" id="cartPagePromoCodeLabel"></span>
+            <button type="button" id="cartPageRemovePromoBtn" class="promo-remove-btn" aria-label="Remove coupon code">Remove</button>
+          </div>
+          <div class="promo-feedback" id="cartPagePromoFeedback" role="status" aria-live="polite"></div>
+          <div class="available-coupons-wrap" id="cartPagePromoAvailableWrap" style="display: none;">
+            <div class="available-coupons-title">Available Coupons</div>
+            <div class="available-coupons-list" id="cartPagePromoAvailableList"></div>
+          </div>
+          <div class="promo-hint" id="cartPagePromoHint">Have a private coupon code? Enter it above.</div>
+        </div>
+
+        <!-- Pricing Breakdown -->
+        <div class="cart-summary-lines">
+          <div class="summary-line">
+            <span>Subtotal</span>
+            <span id="cartPageSubtotal">₹0</span>
+          </div>
+          <div class="summary-line discount-line" id="cartPageDiscountRow" style="display: none;">
+            <span>Discount Applied</span>
+            <span id="cartPageDiscount">-₹0</span>
+          </div>
+          <div class="summary-line">
+            <span>Shipping</span>
+            <span id="cartPageShipping">FREE</span>
+          </div>
+          <div class="summary-line summary-total cart-total">
+            <span>Estimated Total</span>
+            <span id="cartTotalAmount">₹0</span>
+          </div>
+        </div>
+
+        <p class="cart-shipping-note">Dispatched within 24 hours · Delivery in 2–5 business days. Free shipping on orders above ₹799 across India.</p>
+        <div class="cart-summary-actions">
+          <a href="/#shop" class="button button-secondary">Continue Shopping</a>
+          <a href="/checkout" class="button button-primary cart-checkout-btn">Proceed to Checkout</a>
+        </div>
       </div>
       
-      <div id="cartSummary" class="cart-summary reveal" style="display: none; max-width: 600px; margin: 30px auto 0; padding: 24px; background: var(--soft-cool-white); border-radius: var(--radius-sm); border: 1px solid var(--light-grey);">
-        <div class="cart-total" style="display: flex; justify-content: space-between; font-size: 1.25rem; font-weight: 700; color: var(--black); margin-bottom: 12px;">
-          <span>Subtotal:</span>
-          <span id="cartTotalAmount">₹0</span>
-        </div>
-        <p class="cart-shipping-note" style="font-size: 0.85rem; color: var(--muted); margin-bottom: 20px;">Dispatched within 24 hours · Delivery in 2–5 business days. Free shipping on orders above ₹799 across India.</p>
-        <div style="display: flex; gap: 14px;">
-          <a href="/#shop" class="button button-secondary" style="flex: 1; text-align: center;">Continue Shopping</a>
-          <a href="/checkout" class="button button-primary cart-checkout-btn" style="flex: 1; text-align: center;">Proceed to Checkout</a>
-        </div>
-      </div>
-      
-      <div id="emptyCartMsg" class="empty-category-msg" style="display: none; text-align: center; padding: 60px 20px;">
-        <h3 style="font-family: var(--font-serif); font-size: 2rem; margin-bottom: 12px;">Your shopping bag is empty</h3>
-        <p style="color: var(--muted); margin-bottom: 24px;">Discover our waterproof, anti-tarnish pieces made for everyday confidence.</p>
+      <div id="emptyCartMsg" class="empty-state-card" style="display: none;">
+        <h2>Your shopping bag is empty</h2>
+        <p>Discover our waterproof, anti-tarnish pieces made for everyday confidence.</p>
         <a href="/#shop" class="button button-primary">Explore Jewellery</a>
       </div>
     </section>
@@ -140,7 +183,7 @@
 
   <footer>
     <div class="footer-brand">
-      <img src="/panooja-logo-transparent.png" alt="PANOOJA" class="footer-logo" loading="lazy" data-fallback-src="/logo.png" />
+      <img src="/panooja-logo-transparent.png" alt="PANOOJA" width="450" height="157" class="footer-logo" loading="lazy" data-fallback-src="/logo.png" />
       <p class="footer-desc">Modern anti-tarnish and waterproof everyday jewellery designed for everyday confidence.</p>
     </div>
     <div class="footer-links">
@@ -148,7 +191,7 @@
       <a href="/#collections">Collections</a>
       <a href="/#promise">Our Promise</a>
       <a href="/#faq">FAQ</a>
-      <a href="https://www.instagram.com/thepanoojajweles_/" target="_blank" rel="noopener">Instagram</a>
+      <a href="https://www.instagram.com/thepanoojajweles_/" target="_blank" rel="noopener noreferrer">Instagram</a>
       <a href="/#newsletter">VIP Club</a>
     </div>
     <div class="footer-policies">
@@ -171,7 +214,7 @@
        CLIENT AUTH / GMAIL LOGIN MODAL & BACKDROP
   ============================================================= -->
   <div class="auth-modal-backdrop" id="authModalBackdrop"></div>
-  <div class="auth-modal" id="authModal" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+  <div class="auth-modal" id="authModal" role="dialog" aria-modal="true" aria-labelledby="authModalTitle" aria-hidden="true">
     <div class="auth-modal-header">
       <h3 id="authModalTitle">Client Portal</h3>
       <button class="auth-modal-close" id="closeAuthModal" aria-label="Close client access">&times;</button>
@@ -181,9 +224,9 @@
     </div>
   </div>
 
-  <script src="/config.js?v=3"></script>
-  <script src="/auth.js?v=6"></script>
-  <script src="/cart.js?v=13"></script>
-  <script src="/script.js?v=15"></script>
+  <script src="/config.js?v=3" defer></script>
+  <script src="/auth.js?v=7" defer></script>
+  <script src="/cart.js?v=14" defer></script>
+  <script src="/script.js?v=16" defer></script>
 </body>
 </html>

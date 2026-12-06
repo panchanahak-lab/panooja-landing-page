@@ -5,15 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Checkout — PANOOJA | Waterproof &amp; Anti-Tarnish Jewellery India</title>
   <meta name="description" content="Complete your order for PANOOJA waterproof anti-tarnish jewellery. Dispatched within 24 hours · Delivery in 2–5 business days." />
+  <meta name="robots" content="noindex, nofollow" />
   <meta name="theme-color" content="#050505" />
   
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://docs.google.com" crossorigin>
+  <link rel="preconnect" href="https://lh3.googleusercontent.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   
-  <link rel="stylesheet" href="/styles.css?v=19" />
+  <link rel="stylesheet" href="/styles.css?v=20" />
   <!-- Google Identity Services (Sign in with Google / Gmail) -->
   <meta name="google-signin-client_id" content="63300831514-5qg0db4qmdnfa5g4vkfqh339e3asriv2.apps.googleusercontent.com" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -47,7 +50,7 @@
     </nav>
 
     <a class="brand" href="/" aria-label="PANOOJA Home">
-      <img src="/panooja-logo-transparent.png" alt="PANOOJA" class="header-logo" data-fallback-src="/logo.png" />
+      <img src="/panooja-logo-transparent.png" alt="PANOOJA" width="450" height="157" class="header-logo" data-fallback-src="/logo.png" />
     </a>
 
     <div class="header-actions">
@@ -68,7 +71,7 @@
     <div class="mobile-menu-topbar">
       <button type="button" class="mobile-menu-close" id="mobileMenuCloseBtn" aria-label="Close menu">&times;</button>
       <a class="mobile-menu-brand" href="/" aria-label="PANOOJA Home">
-        <img src="/panooja-logo-transparent.png" alt="PANOOJA" class="header-logo" data-fallback-src="/logo.png" />
+        <img src="/panooja-logo-transparent.png" alt="PANOOJA" width="450" height="157" class="header-logo" data-fallback-src="/logo.png" />
       </a>
       <a href="/cart" class="mobile-menu-bag" id="mobileMenuBagBtn" aria-label="Open bag, 0 items">
         <svg class="cart-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line><path d="M16 10a4 4 0 0 1-8 0"></path></svg>
@@ -115,52 +118,52 @@
         <p>Confirm your delivery details. Dispatched within 24 hours · Delivery in 2–5 business days across India.</p>
       </div>
       
-      <div class="checkout-container reveal">
-        <form id="pageCheckoutForm" class="waitlist-form" method="post" style="display: flex; flex-direction: column; gap: 16px;">
+      <div class="checkout-container reveal" id="pageCheckoutContainer">
+        <form id="pageCheckoutForm" class="waitlist-form checkout-form-stack" method="post">
           <!-- Client Login & Autofill Status -->
           <div id="pageCheckoutClientStatus"></div>
 
-          <h3 style="color: var(--black); margin-bottom: 8px; font-family: var(--font-serif); font-size: 1.6rem;">Shipping Details</h3>
+          <h2 class="checkout-section-title">Shipping Details</h2>
           
-          <div style="display: flex; flex-direction: column; gap: 6px;">
-            <label for="pageCheckoutName" style="font-size: 0.82rem; font-weight: 600; color: var(--black);">Full Name *</label>
+          <div class="checkout-field">
+            <label for="pageCheckoutName">Full Name *</label>
             <input type="text" id="pageCheckoutName" name="name" placeholder="e.g. Priya Sharma" autocomplete="name" required>
           </div>
 
-          <div style="display: flex; flex-direction: column; gap: 6px;">
-            <label for="pageCheckoutPhone" style="font-size: 0.82rem; font-weight: 600; color: var(--black);">WhatsApp Phone Number *</label>
+          <div class="checkout-field">
+            <label for="pageCheckoutPhone">WhatsApp Phone Number *</label>
             <input type="tel" id="pageCheckoutPhone" name="phone" placeholder="10-digit mobile number" pattern="[0-9]{10}" autocomplete="tel" required>
           </div>
 
-          <div style="display: flex; flex-direction: column; gap: 6px;">
-            <label for="pageCheckoutEmail" style="font-size: 0.82rem; font-weight: 600; color: var(--black);">Email (for order updates)</label>
+          <div class="checkout-field">
+            <label for="pageCheckoutEmail">Email (for order updates)</label>
             <input type="email" id="pageCheckoutEmail" name="email" placeholder="Optional — e.g. priya@example.com" autocomplete="email">
           </div>
 
-          <div style="display: flex; flex-direction: column; gap: 6px;">
-            <label for="pageCheckoutStreet" style="font-size: 0.82rem; font-weight: 600; color: var(--black);">House/Flat &amp; Street *</label>
+          <div class="checkout-field">
+            <label for="pageCheckoutStreet">House/Flat &amp; Street *</label>
             <input type="text" id="pageCheckoutStreet" name="street" placeholder="Flat/House No., Building, Street, Area" autocomplete="street-address" required>
           </div>
 
-          <div style="display: flex; flex-direction: column; gap: 6px;">
-            <label for="pageCheckoutLandmark" style="font-size: 0.82rem; font-weight: 600; color: var(--black);">Landmark (optional)</label>
+          <div class="checkout-field">
+            <label for="pageCheckoutLandmark">Landmark (optional)</label>
             <input type="text" id="pageCheckoutLandmark" name="landmark" placeholder="Near temple, school, or main road">
           </div>
 
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-            <div style="display: flex; flex-direction: column; gap: 6px;">
-              <label for="pageCheckoutCity" style="font-size: 0.82rem; font-weight: 600; color: var(--black);">City *</label>
+          <div class="checkout-field-row">
+            <div class="checkout-field">
+              <label for="pageCheckoutCity">City *</label>
               <input type="text" id="pageCheckoutCity" name="city" placeholder="e.g. Surat" autocomplete="address-level2" required>
             </div>
-            <div style="display: flex; flex-direction: column; gap: 6px;">
-              <label for="pageCheckoutPincode" style="font-size: 0.82rem; font-weight: 600; color: var(--black);">Pincode *</label>
+            <div class="checkout-field">
+              <label for="pageCheckoutPincode">Pincode *</label>
               <input type="text" id="pageCheckoutPincode" name="pincode" placeholder="6-digit pincode" pattern="[0-9]{6}" autocomplete="postal-code" required>
             </div>
           </div>
 
-          <div style="display: flex; flex-direction: column; gap: 6px;">
-            <label for="pageCheckoutState" style="font-size: 0.82rem; font-weight: 600; color: var(--black);">State *</label>
-            <select id="pageCheckoutState" name="state" autocomplete="address-level1" required style="width: 100%; padding: 12px 16px; border: 1px solid var(--light-grey); border-radius: var(--radius-sm); font-family: var(--font-sans); background: var(--soft-cool-white); color: var(--charcoal);">
+          <div class="checkout-field">
+            <label for="pageCheckoutState">State *</label>
+            <select id="pageCheckoutState" name="state" autocomplete="address-level1" required>
               <option value="">Select State / UT</option>
               <option value="Andaman and Nicobar Islands">Andaman and Nicobar Islands</option>
               <option value="Andhra Pradesh">Andhra Pradesh</option>
@@ -202,7 +205,7 @@
           </div>
           
           <!-- Standalone Checkout Coupon Code Box -->
-          <div class="promo-box checkout-promo-box" style="margin-top: 8px; margin-bottom: 4px;">
+          <div class="promo-box checkout-promo-box">
             <div class="promo-input-row">
               <input type="text" id="pagePromoInput" placeholder="Apply Coupon Code" aria-label="Apply Coupon Code" autocomplete="off" />
               <button type="button" id="pageApplyPromoBtn" class="button button-secondary">Apply</button>
@@ -219,46 +222,57 @@
             <div class="promo-hint" id="pagePromoHint">Have a private coupon code? Enter it above.</div>
           </div>
 
-          <div style="margin-top: 12px; padding: 16px; background: var(--soft-cool-white); border-radius: var(--radius-sm); border: 1px solid var(--light-grey); display: flex; flex-direction: column; gap: 8px;">
-            <div style="display: flex; justify-content: space-between; font-size: 0.92rem; color: var(--charcoal);">
+          <div class="checkout-summary-card">
+            <div class="checkout-summary-head">
+              <h3>Order Summary</h3>
+              <a href="/cart" class="btn-text-link checkout-back-link">Back to Bag</a>
+            </div>
+            <div id="pageCheckoutItemsList" class="checkout-items-list"></div>
+            <div class="checkout-summary-row">
               <span>Subtotal:</span>
               <span id="pageCheckoutSubtotal">₹0</span>
             </div>
-            <div id="pageCheckoutDiscountRow" style="display: none; justify-content: space-between; font-size: 0.92rem; color: var(--royal-blue); font-weight: 600;">
+            <div id="pageCheckoutDiscountRow" class="checkout-summary-row is-discount" style="display: none;">
               <span>Discount Applied:</span>
               <span id="pageCheckoutDiscount">-₹0</span>
             </div>
-            <div style="display: flex; justify-content: space-between; font-size: 0.92rem; color: var(--charcoal);">
+            <div class="checkout-summary-row">
               <span>Shipping:</span>
               <span id="pageCheckoutShipping">FREE</span>
             </div>
-            <div style="display: flex; justify-content: space-between; font-weight: 700; font-size: 1.25rem; color: var(--black); border-top: 1px solid var(--light-grey); padding-top: 8px; margin-top: 4px;">
+            <div class="checkout-summary-total">
               <span>Total Payable:</span>
               <span id="pageCheckoutTotal">₹0</span>
             </div>
-            <p style="font-size: 0.78rem; color: var(--muted); margin: 4px 0 0;">Inclusive of all taxes. Dispatched within 24 hours · Delivery in 2–5 business days. Free shipping on orders ₹799+.</p>
-            <p style="font-size: 0.76rem; color: var(--muted); margin: 6px 0 0;">Replacement within 7 days for damaged, defective or wrong items. An uncut unboxing video is required.</p>
+            <p class="checkout-summary-note">Inclusive of all taxes. Dispatched within 24 hours · Delivery in 2–5 business days. Free shipping on orders ₹799+.</p>
+            <p class="checkout-summary-note">Replacement within 7 days for damaged, defective or wrong items. An uncut unboxing video is required.</p>
           </div>
           
-          <div id="pageCheckoutActionsWrap" style="display: flex; flex-direction: column; gap: 10px; margin-top: 12px;">
-            <button class="button button-whatsapp" type="button" id="pageCheckoutWhatsappBtn" style="width: 100%;">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.711 2.598 2.669-.699c.969.54 1.771.82 2.791.82 3.182 0 5.768-2.587 5.768-5.766 0-3.18-2.586-5.766-5.768-5.766zm9.969 5.766c0 5.514-4.486 10-10 10-1.802 0-3.489-.479-4.945-1.312l-5.055 1.376 1.396-4.935c-.917-1.503-1.446-3.267-1.446-5.129 0-5.514 4.486-10 10-10s10 4.486 10 10z"/></svg>
-              Order via WhatsApp (Instant Confirmation)
+          <p id="pageCheckoutMessage" class="checkout-inline-error" role="alert" aria-live="polite"></p>
+          <div id="pageCheckoutActionsWrap" class="checkout-actions-stack">
+            <button class="button button-whatsapp" type="button" id="pageCheckoutWhatsappBtn">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.711 2.598 2.669-.699c.969.54 1.771.82 2.791.82 3.182 0 5.768-2.587 5.768-5.766 0-3.18-2.586-5.766-5.768-5.766zm9.969 5.766c0 5.514-4.486 10-10 10-1.802 0-3.489-.479-4.945-1.312l-5.055 1.376 1.396-4.935c-.917-1.503-1.446-3.267-1.446-5.129 0-5.514 4.486-10 10-10s10 4.486 10 10z"/></svg>
+              Order via WhatsApp
             </button>
-            <button class="button button-primary" type="button" id="pageCheckoutOnlineBtn" style="width: 100%; display: none;">
+            <button class="button button-primary" type="button" id="pageCheckoutOnlineBtn" style="display: none;">
               Pay Online (UPI / Cards / NetBanking via Razorpay)
             </button>
           </div>
-          <p id="pageCheckoutPaymentNote" style="text-align: center; font-size: 0.78rem; color: var(--muted); margin: 4px 0 0;">Pay by UPI after we confirm your order on WhatsApp</p>
-          <p id="pageCheckoutMessage" style="text-align: center; font-size: 0.85rem; color: var(--royal-blue); margin: 6px 0 0;"></p>
+          <p id="pageCheckoutPaymentNote" class="checkout-page-note">Pay by UPI after we confirm your order on WhatsApp</p>
         </form>
+      </div>
+
+      <div id="pageCheckoutEmptyState" class="empty-state-card" style="display: none;">
+        <h2>Your shopping bag is empty</h2>
+        <p>Add your favourite waterproof, anti-tarnish pieces before checking out.</p>
+        <a href="/#shop" class="button button-primary">Browse Collection</a>
       </div>
     </section>
   </main>
 
   <footer>
     <div class="footer-brand">
-      <img src="/panooja-logo-transparent.png" alt="PANOOJA" class="footer-logo" loading="lazy" data-fallback-src="/logo.png" />
+      <img src="/panooja-logo-transparent.png" alt="PANOOJA" width="450" height="157" class="footer-logo" loading="lazy" data-fallback-src="/logo.png" />
       <p class="footer-desc">Modern anti-tarnish and waterproof everyday jewellery designed for everyday confidence.</p>
     </div>
     <div class="footer-links">
@@ -266,7 +280,7 @@
       <a href="/#collections">Collections</a>
       <a href="/#promise">Our Promise</a>
       <a href="/#faq">FAQ</a>
-      <a href="https://www.instagram.com/thepanoojajweles_/" target="_blank" rel="noopener">Instagram</a>
+      <a href="https://www.instagram.com/thepanoojajweles_/" target="_blank" rel="noopener noreferrer">Instagram</a>
       <a href="/#newsletter">VIP Club</a>
     </div>
     <div class="footer-policies">
@@ -285,16 +299,16 @@
     <p class="copyright">© <span id="year"></span> PANOOJA. All rights reserved.</p>
   </footer>
 
-  <script src="/config.js?v=3"></script>
-  <script src="/auth.js?v=6"></script>
-  <script src="/cart.js?v=13"></script>
-  <script src="/script.js?v=15"></script>
+  <script src="/config.js?v=3" defer></script>
+  <script src="/auth.js?v=7" defer></script>
+  <script src="/cart.js?v=14" defer></script>
+  <script src="/script.js?v=16" defer></script>
 
   <!-- =============================================================
        CLIENT AUTH / GMAIL LOGIN MODAL & BACKDROP
   ============================================================= -->
   <div class="auth-modal-backdrop" id="authModalBackdrop"></div>
-  <div class="auth-modal" id="authModal" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+  <div class="auth-modal" id="authModal" role="dialog" aria-modal="true" aria-labelledby="authModalTitle" aria-hidden="true">
     <div class="auth-modal-header">
       <h3 id="authModalTitle">Client Portal</h3>
       <button class="auth-modal-close" id="closeAuthModal" aria-label="Close client access">&times;</button>
