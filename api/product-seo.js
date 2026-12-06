@@ -25,6 +25,86 @@ function serializeJsonLd(obj) {
     .replace(/\u2029/g, '\\u2029');
 }
 
+function resolveTemplatePath(filename) {
+  const rootCandidate = path.join(ROOT_DIR, filename);
+  if (fs.existsSync(rootCandidate)) return rootCandidate;
+  const cwdCandidate = path.join(process.cwd(), filename);
+  if (fs.existsSync(cwdCandidate)) return cwdCandidate;
+  return null;
+}
+
+function injectBodyQuickViewClass(html) {
+  return html.replace(/<body([^>]*)>/i, (match, attrs) => {
+    if (/\bclass\s*=\s*(["'])([^"']*)\1/i.test(attrs)) {
+      const updatedAttrs = attrs.replace(/\bclass\s*=\s*(["'])([^"']*)\1/i, (m, quote, cls) => {
+        const classes = cls.split(/\s+/).filter(Boolean);
+        if (!classes.includes('quick-view-open')) classes.push('quick-view-open');
+        return `class=${quote}${classes.join(' ')}${quote}`;
+      });
+      return `<body${updatedAttrs}>`;
+    }
+    return `<body${attrs} class="quick-view-open">`;
+  });
+}
+
+function setQuickViewModalVisible(html) {
+  return html.replace(/<div([^>]*\bid=["']quickViewModal["'][^>]*)>/i, (match, attrs) => {
+    if (/\baria-hidden\s*=\s*(["'])[^"']*\1/i.test(attrs)) {
+      const updatedAttrs = attrs.replace(/\baria-hidden\s*=\s*(["'])[^"']*\1/i, 'aria-hidden="false"');
+      return `<div${updatedAttrs}>`;
+    }
+    return `<div${attrs} aria-hidden="false">`;
+  });
+}
+
+function setOrInjectMetaTag(html, name, content) {
+  const tag = `<meta name="${name}" content="${content}" />`;
+  const regex = new RegExp(`<meta\\s+name=["']${name}["'][^>]*>`, 'i');
+  if (regex.test(html)) {
+    return html.replace(regex, () => tag);
+  }
+  return html.replace('</head>', () => `  ${tag}\n</head>`);
+}
+
+function buildNotFoundProductHtml() {
+  const notFoundPath = resolveTemplatePath('404.html');
+  let html = '';
+  if (notFoundPath) {
+    try {
+      html = fs.readFileSync(notFoundPath, 'utf-8');
+    } catch (err) {
+      console.error('Error reading 404.html for unavailable product:', err);
+    }
+  }
+
+  if (!html) {
+    html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Product Unavailable — PANOOJA</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main>
+    <section class="section">
+      <img src="/logo.png" alt="PANOOJA" />
+      <h1>This piece is unavailable</h1>
+      <p>This product is no longer available or does not exist.</p>
+      <a href="/#shop" class="button button-primary">Shop all jewellery</a>
+    </section>
+  </main>
+</body>
+</html>`;
+  }
+
+  html = setOrInjectMetaTag(html, 'robots', 'noindex, nofollow');
+  html = setOrInjectMetaTag(html, 'googlebot', 'noindex, nofollow');
+
+  return html;
+}
+
 export default async function handler(req, res) {
   // Extract slug from query or URL pathname
   let slug = '';
@@ -40,27 +120,32 @@ export default async function handler(req, res) {
   }
   slug = decodeURIComponent(slug || '').trim().toLowerCase();
 
-  let indexPath = path.join(ROOT_DIR, 'index.html');
-  if (!fs.existsSync(indexPath)) {
-    indexPath = path.join(process.cwd(), 'index.html');
+  const product = await getProductBySlug(slug);
+
+  // If no active product matches slug, return branded HTTP 404 with noindex/nofollow
+  if (!product) {
+    const notFoundHtml = buildNotFoundProductHtml();
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    if (typeof res.status === 'function') res.status(404);
+    else res.statusCode = 404;
+    if (typeof res.send === 'function') {
+      return res.send(notFoundHtml);
+    }
+    return res.end(notFoundHtml);
   }
+
+  const indexPath = resolveTemplatePath('index.html');
   let html = '';
   try {
+    if (!indexPath) throw new Error('index.html missing');
     html = fs.readFileSync(indexPath, 'utf-8');
   } catch (err) {
     console.error('Error reading index.html for product SEO:', err);
     res.statusCode = 500;
     return res.end('500 Server Error: index.html not found');
-  }
-
-  const product = await getProductBySlug(slug);
-
-  // If no product matches slug, serve clean index.html shell
-  if (!product) {
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    if (typeof res.status === 'function') res.status(200);
-    else res.statusCode = 200;
-    return res.end(html);
   }
 
   const productUrl = `https://www.panooja.com/product/${product.slug}`;
@@ -148,14 +233,30 @@ export default async function handler(req, res) {
   // Replace Meta Description
   html = html.replace(/<meta\s+name=["']description["']\s+content=["'][^"']*["']/i, () => `<meta name="description" content="${escapeXml(seoDesc)}"`);
 
-  // Ensure product page has its own <h1> (product name), visible breadcrumb, category, description, specs & price matching structured data
+  // Ensure product page opens QuickView SSR with visible <h1>, breadcrumb, image, specs & price matching structured data
+  html = injectBodyQuickViewClass(html);
+  html = setQuickViewModalVisible(html);
   const catSlugParam = product.categoryKey && product.categoryKey !== 'all' ? `/?category=${encodeURIComponent(product.categoryKey)}#shop` : '/#shop';
   const breadcrumbHtml = `<a href="/">Home</a> <span aria-hidden="true">/</span> <a href="${escapeXml(catSlugParam)}">${escapeXml(product.category)}</a> <span aria-hidden="true">/</span> <span>${escapeXml(product.name)}</span>`;
   html = html.replace(/<nav\s+class=["']qv-breadcrumb["']\s+id=["']quickViewBreadcrumb["'][^>]*>[\s\S]*?<\/nav>/i, () => `<nav class="qv-breadcrumb" id="quickViewBreadcrumb" aria-label="Breadcrumb">${breadcrumbHtml}</nav>`);
   html = html.replace(/<span\s+class=["']product-category-tag["']\s+id=["']quickViewCategory["'][^>]*>[\s\S]*?<\/span>/i, () => `<span class="product-category-tag" id="quickViewCategory">${escapeXml(product.category)}</span>`);
-  html = html.replace(/<h1\s+id=["']heroHeadline["'][^>]*>([\s\S]*?)<\/h1>/i, (_, inner) => `<h2 id="heroHeadline">${inner}</h2>`);
+  html = html.replace(/<h1(\s+[^>]*\bid=["']heroHeadline["'][^>]*)>([\s\S]*?)<\/h1>/i, (_, attrs, inner) => `<h2${attrs}>${inner}</h2>`);
   html = html.replace(/<h2\s+id=["']quickViewTitle["']\s+class=["']quick-view-title["'][^>]*>[\s\S]*?<\/h2>/i, () => `<h1 id="quickViewTitle" class="quick-view-title">${escapeXml(product.name)}</h1>`);
   html = html.replace(/<span\s+class=["']product-final-price["']\s+id=["']quickViewPrice["'][^>]*>[\s\S]*?<\/span>/i, () => `<span class="product-final-price" id="quickViewPrice">₹${numericPrice.toLocaleString('en-IN')}</span>`);
+  html = html.replace(/<img([^>]*\bid=["']quickViewImg["'][^>]*)>/i, (_, attrs) => {
+    let nextAttrs = attrs.replace(/\bsrc\s*=\s*(["'])[^"']*\1/i, () => `src="${escapeXml(firstImage)}"`);
+    if (!/\bsrc\s*=/i.test(nextAttrs)) nextAttrs += ` src="${escapeXml(firstImage)}"`;
+    nextAttrs = nextAttrs.replace(/\balt\s*=\s*(["'])[^"']*\1/i, () => `alt="${escapeXml(product.imageAlt || product.name)}"`);
+    return `<img${nextAttrs}>`;
+  });
+  if (Number(product.mrp) > numericPrice) {
+    html = html.replace(/<span([^>]*\bid=["']quickViewMRP["'][^>]*)>[\s\S]*?<\/span>/i, (_, attrs) => {
+      const cleanedAttrs = attrs
+        .replace(/\s*\bhidden\b/gi, '')
+        .replace(/\s*\bstyle\s*=\s*(["'])[^"']*\1/gi, '');
+      return `<span${cleanedAttrs}>MRP ₹${Number(product.mrp).toLocaleString('en-IN')}</span>`;
+    });
+  }
   html = html.replace(/<p\s+class=["']quick-view-desc["']\s+id=["']quickViewDesc["'][^>]*>[\s\S]*?<\/p>/i, () => `<p class="quick-view-desc" id="quickViewDesc">${escapeXml(product.popupDesc || '')}</p>`);
 
   if (Array.isArray(product.specs) && product.specs.length > 0) {
@@ -163,8 +264,13 @@ export default async function handler(req, res) {
       .map(s => `<div class="qv-detail-row"><dt>${escapeXml(s.label)}</dt><dd>${escapeXml(s.value)}</dd></div>`)
       .join('');
     html = html.replace(
-      /<div\s+class=["']quick-view-details-list["']\s+id=["']quickViewDetailsList["']\s+style=["'][^"']*["']>/i,
-      () => '<div class="quick-view-details-list" id="quickViewDetailsList" style="display: block;">'
+      /<div([^>]*\bid=["']quickViewDetailsList["'][^>]*)>/i,
+      (_, attrs) => {
+        const cleanedAttrs = attrs
+          .replace(/\s*\bhidden\b/gi, '')
+          .replace(/\s*\bstyle\s*=\s*(["'])[^"']*\1/gi, '');
+        return `<div${cleanedAttrs} style="display: block;">`;
+      }
     );
     html = html.replace(
       /<dl\s+class=["']qv-details-grid["']\s+id=["']quickViewDetailsGrid["'][^>]*>[\s\S]*?<\/dl>/i,

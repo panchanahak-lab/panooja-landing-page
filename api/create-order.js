@@ -8,7 +8,7 @@ import {
   createRateLimiter,
   getClientIp,
   sanitizePlainText
-} from '../lib/security.js';
+} from './_lib/security.js';
 
 dotenv.config();
 
@@ -16,6 +16,36 @@ const checkOrderRateLimit = createRateLimiter({
   windowMs: 15 * 60 * 1000, // 15 minutes
   maxRequests: 15
 });
+
+const RAZORPAY_NOTE_MAX_LEN = 256;
+
+export function buildRazorpayOrderOptions({
+  amountInPaise,
+  currency = 'INR',
+  receipt,
+  customerName = '',
+  customerPhone = '',
+  customerEmail = '',
+  deliveryAddress = '',
+  promoCode = ''
+}) {
+  const rawNotes = {
+    customer_name: customerName,
+    customer_phone: customerPhone,
+    customer_email: customerEmail,
+    delivery_address: deliveryAddress,
+    promo_code: promoCode
+  };
+  const notes = Object.fromEntries(
+    Object.entries(rawNotes).map(([key, value]) => [key, String(value || '').slice(0, RAZORPAY_NOTE_MAX_LEN)])
+  );
+  return {
+    amount: amountInPaise,
+    currency,
+    receipt,
+    notes
+  };
+}
 
 export default async function handler(req, res) {
   if (!applyApiCorsAndHeaders(req, res, 'POST, OPTIONS')) {
@@ -187,18 +217,16 @@ export default async function handler(req, res) {
       key_secret
     });
 
-    const options = {
-      amount: amountInPaise,
+    const options = buildRazorpayOrderOptions({
+      amountInPaise,
       currency,
       receipt,
-      notes: {
-        customer_name: customerName,
-        customer_phone: customerPhone,
-        customer_email: customerEmail,
-        delivery_address: deliveryAddress,
-        promo_code: calculation.promoCode || ''
-      }
-    };
+      customerName,
+      customerPhone,
+      customerEmail,
+      deliveryAddress,
+      promoCode: calculation.promoCode || ''
+    });
 
     const order = await razorpay.orders.create(options);
 

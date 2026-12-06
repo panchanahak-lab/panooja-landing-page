@@ -7,7 +7,7 @@ import {
   applyApiCorsAndHeaders,
   createRateLimiter,
   getClientIp
-} from '../lib/security.js';
+} from './_lib/security.js';
 
 dotenv.config();
 

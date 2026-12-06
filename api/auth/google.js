@@ -6,7 +6,7 @@ import {
   createRateLimiter,
   getClientIp,
   sanitizePlainText
-} from '../../lib/security.js';
+} from '../_lib/security.js';
 
 dotenv.config();
 

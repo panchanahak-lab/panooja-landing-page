@@ -1,4 +1,4 @@
-// lib/security.js - Shared CORS, Rate Limiting, Input Sanitization & Security Headers
+// api/_lib/security.js - Shared CORS, Rate Limiting, Input Sanitization & Security Headers
 
 export const ALLOWED_ORIGINS = new Set([
   'https://www.panooja.com',

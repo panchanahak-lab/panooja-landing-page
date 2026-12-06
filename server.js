@@ -11,7 +11,7 @@ import earlyAccessHandler from './api/early-access.js';
 import googleAuthHandler from './api/auth/google.js';
 import productSeoHandler from './api/product-seo.js';
 import sitemapHandler from './api/sitemap.js';
-import { applyStaticSecurityHeaders } from './lib/security.js';
+import { applyStaticSecurityHeaders } from './api/_lib/security.js';
 
 dotenv.config();
 
@@ -103,78 +103,142 @@ function adaptReqRes(req, res, handler) {
   });
 }
 
-const server = http.createServer((req, res) => {
+const PERMANENT_REDIRECTS = {
+  '/about': '/#story',
+  '/about.html': '/#story',
+  '/shop': '/#shop',
+  '/shop.html': '/#shop'
+};
+
+function sendRedirect(res, statusCode, location) {
+  res.writeHead(statusCode, {
+    'Location': location,
+    'Cache-Control': 'no-cache, no-store, must-revalidate'
+  });
+  res.end();
+}
+
+function serve404Page(res) {
+  const notFoundPath = path.join(__dirname, '404.html');
+  fs.readFile(notFoundPath, (err404, html404) => {
+    if (!err404 && html404) {
+      res.writeHead(404, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-cache, no-store, must-revalidate'
+      });
+      res.end(html404);
+    } else {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('404 Not Found');
+    }
+  });
+}
+
+export function handleRequest(req, res) {
   // Global security headers
   applyStaticSecurityHeaders(res);
 
-  const [pathname] = req.url.split('?');
+  const [rawPathname, rawQuery = ''] = String(req.url || '/').split('?');
+  const querySuffix = rawQuery ? `?${rawQuery}` : '';
 
-  // Product SEO Deep Links (/product/:slug)
-  if (pathname.startsWith('/product/')) {
-    const slug = pathname.replace('/product/', '').replace(/\/$/, '');
-    req.query = { slug };
-    return adaptReqRes(req, res, productSeoHandler);
-  }
-
-  // API Routes
-  if (pathname === '/api/create-order') {
-    return adaptReqRes(req, res, createOrderHandler);
-  }
-  if (pathname === '/api/verify-payment') {
-    return adaptReqRes(req, res, verifyPaymentHandler);
-  }
-  if (pathname === '/api/early-access') {
-    return adaptReqRes(req, res, earlyAccessHandler);
-  }
-  if (pathname === '/api/auth/google') {
-    return adaptReqRes(req, res, googleAuthHandler);
-  }
-  if (pathname === '/api/product-seo') {
-    return adaptReqRes(req, res, productSeoHandler);
-  }
-  if (pathname === '/sitemap.xml' || pathname === '/api/sitemap') {
-    return adaptReqRes(req, res, sitemapHandler);
+  let pathname;
+  try {
+    pathname = decodeURIComponent(rawPathname);
+  } catch (e) {
+    res.writeHead(400, { 'Content-Type': 'text/plain' });
+    res.end('400 Bad Request');
+    return;
   }
 
-  // Security Check: Block sensitive & non-public files (.env, .git, data, node_modules, lib, test, docs)
-  const normalizedPath = path.normalize(pathname).replace(/^(\.\.[\/\\])+/, '');
-  const lowerNormalized = normalizedPath.toLowerCase();
+  // Security Check: Block sensitive, source, config, and internal files
+  const slashPath = pathname.replace(/\\/g, '/');
+  const collapsedPath = '/' + slashPath.replace(/^\/+/, '');
+  const normalizedPath = path.posix.normalize(collapsedPath);
+  const lowerPath = normalizedPath.toLowerCase();
+  const lowerRaw = rawPathname.replace(/\\/g, '/').toLowerCase();
+
   if (
+    pathname.includes('\0') ||
+    rawPathname.includes('..') ||
+    pathname.includes('..') ||
     normalizedPath.includes('..') ||
-    /(^|[\\/])\./.test(normalizedPath) ||
-    lowerNormalized.includes('.env') ||
-    lowerNormalized.startsWith('/data') ||
-    lowerNormalized.startsWith('\\data') ||
-    lowerNormalized.startsWith('/lib') ||
-    lowerNormalized.startsWith('\\lib') ||
-    lowerNormalized.startsWith('/test') ||
-    lowerNormalized.startsWith('\\test') ||
-    lowerNormalized.startsWith('/node_modules') ||
-    lowerNormalized.startsWith('\\node_modules') ||
-    lowerNormalized.endsWith('.md') ||
-    lowerNormalized === '/readme.txt' ||
-    lowerNormalized === '\\readme.txt' ||
-    lowerNormalized === '/products/readme.txt' ||
-    lowerNormalized === '\\products\\readme.txt'
+    /(^|\/)\./.test(slashPath) ||
+    /(^|\/)\./.test(normalizedPath) ||
+    lowerPath.includes('.env') ||
+    lowerRaw.includes('.env') ||
+    lowerPath === '/server.js' ||
+    lowerPath === '/package.json' ||
+    lowerPath === '/package-lock.json' ||
+    lowerPath === '/vercel.json' ||
+    /^\/(data|lib|test|node_modules)(\/|$)/.test(lowerPath) ||
+    lowerPath.endsWith('.md') ||
+    lowerPath === '/readme.txt' ||
+    lowerPath === '/products/readme.txt' ||
+    lowerPath === '/api' ||
+    lowerPath === '/api/' ||
+    /^\/api\/.*\.js$/i.test(lowerPath) ||
+    lowerPath.startsWith('/api/_') ||
+    lowerPath === '/api/catalog-service' ||
+    lowerPath === '/api/order-store'
   ) {
     res.writeHead(403, { 'Content-Type': 'text/plain' });
     res.end('403 Forbidden: Access Denied');
     return;
   }
 
-  // Static File Serving
-  let reqPath = pathname;
+  // Trailing-slash normalization for clean URLs (matches Vercel trailingSlash: false)
+  if ((req.method === 'GET' || req.method === 'HEAD') && collapsedPath.length > 1 && collapsedPath.endsWith('/')) {
+    const noTrailing = '/' + collapsedPath.replace(/^\/+/, '').replace(/\/+$/, '');
+    return sendRedirect(res, 308, `${noTrailing}${querySuffix}`);
+  }
 
-  // Clean URL redirect: /index.html -> /
-  if (pathname === '/index.html') {
-    res.writeHead(301, {
-      'Location': '/',
-      'Cache-Control': 'no-cache, no-store, must-revalidate'
-    });
-    res.end();
+  // Permanent clean URL redirects (matching vercel.json)
+  if (lowerPath === '/index.html') {
+    return sendRedirect(res, 301, `/${querySuffix}`);
+  }
+  if (Object.prototype.hasOwnProperty.call(PERMANENT_REDIRECTS, lowerPath)) {
+    return sendRedirect(res, 301, PERMANENT_REDIRECTS[lowerPath]);
+  }
+
+  // Product SEO Deep Links (/product/:slug)
+  if (collapsedPath.startsWith('/product/')) {
+    const slug = collapsedPath.slice('/product/'.length);
+    req.query = { slug };
+    return adaptReqRes(req, res, productSeoHandler);
+  }
+
+  // API Routes
+  if (collapsedPath === '/api/create-order') {
+    return adaptReqRes(req, res, createOrderHandler);
+  }
+  if (collapsedPath === '/api/verify-payment') {
+    return adaptReqRes(req, res, verifyPaymentHandler);
+  }
+  if (collapsedPath === '/api/early-access') {
+    return adaptReqRes(req, res, earlyAccessHandler);
+  }
+  if (collapsedPath === '/api/auth/google') {
+    return adaptReqRes(req, res, googleAuthHandler);
+  }
+  if (collapsedPath === '/api/product-seo') {
+    return adaptReqRes(req, res, productSeoHandler);
+  }
+  if (collapsedPath === '/sitemap.xml' || collapsedPath === '/api/sitemap') {
+    return adaptReqRes(req, res, sitemapHandler);
+  }
+  if (lowerPath.startsWith('/api/')) {
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: false, error: 'API endpoint not found' }));
     return;
   }
 
+  // Serve /404 and /404.html with true HTTP 404 status (avoid Soft-404)
+  if (lowerPath === '/404' || lowerPath === '/404.html') {
+    return serve404Page(res);
+  }
+
+  // Static File Serving
+  let reqPath = collapsedPath;
   if (reqPath === '/' || reqPath === '') reqPath = '/index.html';
 
   let filePath = path.resolve(__dirname, '.' + reqPath);
@@ -188,10 +252,14 @@ const server = http.createServer((req, res) => {
   }
 
   // Path Traversal containment check
-  if (!filePath.startsWith(__dirname)) {
+  if (!filePath.startsWith(__dirname + path.sep)) {
     res.writeHead(403, { 'Content-Type': 'text/plain' });
     res.end('403 Forbidden');
     return;
+  }
+
+  if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
+    return serve404Page(res);
   }
 
   const ext = path.extname(filePath).toLowerCase();
@@ -200,19 +268,7 @@ const server = http.createServer((req, res) => {
   fs.readFile(filePath, (err, content) => {
     if (err) {
       if (err.code === 'ENOENT') {
-        const notFoundPath = path.join(__dirname, '404.html');
-        fs.readFile(notFoundPath, (err404, html404) => {
-          if (!err404 && html404) {
-            res.writeHead(404, {
-              'Content-Type': 'text/html; charset=utf-8',
-              'Cache-Control': 'no-cache, no-store, must-revalidate'
-            });
-            res.end(html404);
-          } else {
-            res.writeHead(404, { 'Content-Type': 'text/plain' });
-            res.end('404 Not Found');
-          }
-        });
+        serve404Page(res);
       } else {
         res.writeHead(500, { 'Content-Type': 'text/plain' });
         res.end('500 Server Error: ' + err.code);
@@ -225,9 +281,17 @@ const server = http.createServer((req, res) => {
       res.end(content);
     }
   });
-});
+}
 
-server.listen(PORT, () => {
-  console.log(`PANOOJA server running at http://localhost:${PORT}/`);
-  console.log(`Razorpay API Ready with Key ID: ${process.env.RAZORPAY_KEY_ID ? 'Configured (Active)' : 'Missing'}`);
-});
+export function createAppServer() {
+  return http.createServer(handleRequest);
+}
+
+const isMainEntry = process.argv[1] && path.resolve(process.argv[1]) === __filename;
+if (isMainEntry) {
+  const server = createAppServer();
+  server.listen(PORT, () => {
+    console.log(`PANOOJA server running at http://localhost:${PORT}/`);
+    console.log(`Razorpay API Ready with Key ID: ${process.env.RAZORPAY_KEY_ID ? 'Configured (Active)' : 'Missing'}`);
+  });
+}

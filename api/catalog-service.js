@@ -96,16 +96,24 @@ export function parseCSV(text) {
   return rows;
 }
 
-export function normalizeCatalogImageUrl(raw) {
+export function normalizeCatalogImageUrl(raw, sizeParam = 'w1200-rj') {
   if (typeof raw !== 'string') return '';
   let url = raw.trim();
   if (!url || url.toLowerCase() === 'none' || url.toLowerCase() === 'null') return '';
   if (url.includes('/drive/folders/') || url.includes('/folders/') || url.includes('SAMPLE_FILE_ID')) {
     return '';
   }
+  const lh3Match = url.match(/^https?:\/\/lh3\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]+)(?:=[^/?#]*)?(?:[?#].*)?$/i);
+  if (lh3Match && lh3Match[1]) {
+    return sizeParam
+      ? `https://lh3.googleusercontent.com/d/${lh3Match[1]}=${sizeParam}`
+      : `https://lh3.googleusercontent.com/d/${lh3Match[1]}`;
+  }
   const driveMatch = url.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) || url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
   if (driveMatch && driveMatch[1] && !url.includes('lh3.googleusercontent.com')) {
-    return `https://lh3.googleusercontent.com/d/${driveMatch[1]}`;
+    return sizeParam
+      ? `https://lh3.googleusercontent.com/d/${driveMatch[1]}=${sizeParam}`
+      : `https://lh3.googleusercontent.com/d/${driveMatch[1]}`;
   }
   if (!/^https?:\/\//i.test(url) && !url.startsWith('/')) {
     return `/${url.replace(/^\.\//, '')}`;
@@ -164,12 +172,16 @@ export function normalizeSeoCategoryCopy(text, categoryGroup) {
 export function extractProductSpecs(item) {
   return [
     { label: 'Finish', value: getCatalogField(item, 'Finish') },
+    { label: 'Material & Finish', value: getCatalogField(item, 'Material & Finish') },
     { label: 'Stones', value: getCatalogField(item, 'Stones', 'Stone') },
     { label: 'Size', value: getCatalogField(item, 'Size') },
     { label: 'Chain Length', value: getCatalogField(item, 'Chain Length') },
     { label: 'Closure', value: getCatalogField(item, 'Closure') },
     { label: 'Sold As', value: getCatalogField(item, 'Sold As') },
-    { label: 'Weight', value: getCatalogField(item, 'Weight') }
+    { label: 'Weight', value: getCatalogField(item, 'Weight') },
+    { label: 'Styling / Occasion', value: getCatalogField(item, 'Styling / Occasion', 'Styling', 'Occasion') },
+    { label: 'Key Highlights', value: getCatalogField(item, 'Key Highlights') },
+    { label: 'Care & Warranty', value: getCatalogField(item, 'Care & Warranty (Auto)', 'Care & Warranty') }
   ].filter(s => s.value !== '');
 }
 
@@ -213,9 +225,11 @@ export async function fetchCatalog(forceRefresh = false) {
       const isActive = activeVal === 'yes';
 
       const stockStatus = (item['Stock Status (Auto)'] || 'In Stock').trim();
-      const isOutOfStock = stockStatus.toLowerCase().includes('out of stock');
-
-      const currentStock = parseInt(String(item['Current Stock (Auto)'] || '10').replace(/[^0-9]/g, ''), 10) || 0;
+      const rawStockVal = getCatalogField(item, 'Current Stock (Auto)', 'Current Stock');
+      const hasExplicitStock = rawStockVal !== '' && /-?\d+/.test(rawStockVal);
+      const parsedStock = hasExplicitStock ? parseInt(rawStockVal.match(/-?\d+/)[0], 10) : 10;
+      const currentStock = Math.max(0, Number.isNaN(parsedStock) ? 0 : parsedStock);
+      const isOutOfStock = stockStatus.toLowerCase().includes('out of stock') || (hasExplicitStock && currentStock <= 0);
 
       const images = Array.from(new Set([
         item['Direct Image URL (Auto)'],
@@ -230,7 +244,7 @@ export async function fetchCatalog(forceRefresh = false) {
         item['Drive Link 2'],
         item['Drive Link 3'],
         item['Drive Link 4']
-      ].map(normalizeCatalogImageUrl).filter(Boolean)));
+      ].map(raw => normalizeCatalogImageUrl(raw)).filter(Boolean)));
 
       const rawCategory = item['Category'] || 'Jewellery';
       const categoryKey = normalizeCategoryGroup(rawCategory);
@@ -240,7 +254,14 @@ export async function fetchCatalog(forceRefresh = false) {
       const slug = rawSlug || slugify(productName || sku);
       const rawShortDesc = getCatalogField(item, 'Description');
       const longDesc = getCatalogField(item, 'Description (long)', 'Description (Long)', 'Long Description');
-      const popupDesc = longDesc || (rawShortDesc.toLowerCase() !== productName.toLowerCase() ? rawShortDesc : '');
+      const keyHighlights = getCatalogField(item, 'Key Highlights');
+      const materialFinish = getCatalogField(item, 'Material & Finish');
+      const distinctShortDesc = (rawShortDesc && rawShortDesc.toLowerCase() !== productName.toLowerCase()) ? rawShortDesc : '';
+      let cleanedShortDesc = distinctShortDesc;
+      if (cleanedShortDesc && keyHighlights && /\bKey Highlights\s*:/i.test(cleanedShortDesc)) {
+        cleanedShortDesc = cleanedShortDesc.split(/\bKey Highlights\s*:/i)[0].trim();
+      }
+      const popupDesc = longDesc || cleanedShortDesc || keyHighlights || materialFinish || '';
 
       const rawSeoTitle = (item['SEO Title (Auto)'] || item['SEO Title'] || '').trim() || `${productName} | Anti-Tarnish ${displayCategory} — PANOOJA`;
       const rawSeoDesc = (item['SEO Meta Description (Auto)'] || item['SEO Meta Description'] || '').trim() || popupDesc || rawShortDesc || 'Modern waterproof and anti-tarnish everyday jewellery by PANOOJA.';
@@ -267,9 +288,10 @@ export async function fetchCatalog(forceRefresh = false) {
         isActive,
         stockStatus,
         isOutOfStock,
+        hasExplicitStock,
         currentStock,
         offerTag: item['Offer Tag'] || '',
-        image: images[0] || item['Direct Image URL (Auto)'] || '',
+        image: images[0] || normalizeCatalogImageUrl(item['Direct Image URL (Auto)']) || '',
         images,
         seoTitle,
         seoDescription,
@@ -302,8 +324,9 @@ export async function getProductBySlug(slugOrSku) {
   if (!slugOrSku) return null;
   const normalized = String(slugOrSku).toLowerCase().trim().replace(/^\/product\//, '').replace(/^\//, '');
   const catalog = await fetchCatalog();
-  
+
   for (const product of catalog.values()) {
+    if (!product.isActive) continue;
     if (product.slug.toLowerCase() === normalized || product.sku.toLowerCase() === normalized) {
       return product;
     }
@@ -312,14 +335,15 @@ export async function getProductBySlug(slugOrSku) {
 }
 
 // Server-side calculation of order total, validating prices, stock, promo codes, and shipping
-export async function calculateOrderTotal(items, promoCode = '') {
+export async function calculateOrderTotal(items, promoCode = '', catalogOverride = null) {
   if (!Array.isArray(items) || items.length === 0) {
     return { ok: false, error: 'Shopping bag is empty. Please add items to check out.' };
   }
 
-  const catalog = await fetchCatalog();
+  const catalog = catalogOverride || await fetchCatalog();
   let subtotal = 0;
   const verifiedItems = [];
+  const skuQuantities = new Map();
 
   for (const item of items) {
     const sku = (item.sku || item.id || '').toUpperCase().trim();
@@ -341,16 +365,22 @@ export async function calculateOrderTotal(items, promoCode = '') {
       return { ok: false, error: `Item "${catalogItem.name}" is currently inactive and cannot be purchased.` };
     }
 
-    if (catalogItem.isOutOfStock) {
+    if (catalogItem.isOutOfStock || (catalogItem.hasExplicitStock && catalogItem.currentStock <= 0)) {
       return { ok: false, error: `Item "${catalogItem.name}" is currently out of stock.` };
     }
 
-    if (catalogItem.currentStock > 0 && qty > catalogItem.currentStock) {
+    const cumulativeQty = (skuQuantities.get(sku) || 0) + qty;
+    if (cumulativeQty > 20) {
+      return { ok: false, error: `Invalid quantity for item ${sku}. Quantity must be between 1 and 20.` };
+    }
+
+    if (catalogItem.currentStock > 0 && cumulativeQty > catalogItem.currentStock) {
       return {
         ok: false,
         error: `Only ${catalogItem.currentStock} left in stock for "${catalogItem.name}".`
       };
     }
+    skuQuantities.set(sku, cumulativeQty);
 
     if (catalogItem.price < 1) {
       return { ok: false, error: `Invalid pricing for item "${catalogItem.name}".` };
@@ -440,10 +470,37 @@ function doesCategoryMatch(itemCategory, appliesTo) {
   });
 }
 
+function parseOfferDateBoundary(rawDate, isEnd = false) {
+  const str = String(rawDate || '').trim();
+  if (!str) return null;
+
+  const ymdMatch = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  if (ymdMatch) {
+    const year = parseInt(ymdMatch[1], 10);
+    const month = parseInt(ymdMatch[2], 10);
+    const day = parseInt(ymdMatch[3], 10);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    const d = isEnd
+      ? new Date(year, month - 1, day, 23, 59, 59, 999)
+      : new Date(year, month - 1, day, 0, 0, 0, 0);
+    if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) return null;
+    return d.getTime();
+  }
+
+  const parsed = new Date(str);
+  if (Number.isNaN(parsed.getTime())) return null;
+  if (!/\d{1,2}:\d{2}/.test(str)) {
+    if (isEnd) parsed.setHours(23, 59, 59, 999);
+    else parsed.setHours(0, 0, 0, 0);
+  }
+  return parsed.getTime();
+}
+
 /**
- * Parse live offers from Offers CSV text. Only rows with Live Status === 'Live' (case-insensitive) are accepted.
+ * Parse live offers from Offers CSV text. Only rows with Live Status === 'Live' (case-insensitive)
+ * and within optional Start Date / End Date bounds are accepted.
  */
-export function parseOffersFromCSV(csvData) {
+export function parseOffersFromCSV(csvData, now = Date.now()) {
   const rows = parseCSV(csvData);
   const offersMap = new Map();
   if (!rows || rows.length < 2) return offersMap;
@@ -463,6 +520,11 @@ export function parseOffersFromCSV(csvData) {
 
     const liveStatus = (obj['Live Status'] || '').trim().toLowerCase();
     if (liveStatus !== 'live') continue;
+
+    const start = parseOfferDateBoundary(obj['Start Date'], false);
+    const endOfDay = parseOfferDateBoundary(obj['End Date'], true);
+    if (start !== null && now < start) continue;
+    if (endOfDay !== null && now > endOfDay) continue;
 
     const rawType = (obj['Discount Type'] || '').trim().toLowerCase();
     let discountType = 'flat_inr';

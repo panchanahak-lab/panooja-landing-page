@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateOrderTotal, getCatalog, extractProductSpecs } from '../api/catalog-service.js';
+import {
+  calculateOrderTotal,
+  getCatalog,
+  getProductBySlug,
+  extractProductSpecs,
+  normalizeCatalogImageUrl,
+  parseOffersFromCSV
+} from '../api/catalog-service.js';
 
 test('Catalog Service - fetches and caches products', async () => {
   const catalog = await getCatalog();
@@ -104,4 +111,100 @@ test('Catalog Service - extracts filled optional sheet specs and omits empty fie
     { label: 'Sold As', value: 'Single Pendant & Chain' }
   ]);
   assert.deepEqual(extractProductSpecs({}), []);
+});
+
+test('Catalog Service - extracts live Google Sheet spec columns without breaking existing specs', () => {
+  const specs = extractProductSpecs({
+    'Material & Finish': 'Warm Rose Gold Tone, Anti-Tarnish Stainless Steel',
+    'Styling / Occasion': 'Daily Wear, Date Nights, Gifting',
+    'Key Highlights': 'Design: Butterfly motif | Finish: Rose gold tone',
+    'Care & Warranty (Auto)': 'Waterproof, sweatproof & hypoallergenic.'
+  });
+  assert.deepEqual(specs, [
+    { label: 'Material & Finish', value: 'Warm Rose Gold Tone, Anti-Tarnish Stainless Steel' },
+    { label: 'Styling / Occasion', value: 'Daily Wear, Date Nights, Gifting' },
+    { label: 'Key Highlights', value: 'Design: Butterfly motif | Finish: Rose gold tone' },
+    { label: 'Care & Warranty', value: 'Waterproof, sweatproof & hypoallergenic.' }
+  ]);
+});
+
+test('Catalog Service - normalizeCatalogImageUrl optimizes Drive & lh3 URLs with =w1200-rj', () => {
+  assert.equal(
+    normalizeCatalogImageUrl('https://drive.google.com/file/d/1HrW7TN1ZEwaEcocoyG5hA7GTH8w9kUj1/view?usp=sharing'),
+    'https://lh3.googleusercontent.com/d/1HrW7TN1ZEwaEcocoyG5hA7GTH8w9kUj1=w1200-rj'
+  );
+  assert.equal(
+    normalizeCatalogImageUrl('https://lh3.googleusercontent.com/d/1HrW7TN1ZEwaEcocoyG5hA7GTH8w9kUj1'),
+    'https://lh3.googleusercontent.com/d/1HrW7TN1ZEwaEcocoyG5hA7GTH8w9kUj1=w1200-rj'
+  );
+  assert.equal(normalizeCatalogImageUrl('products/pendant.jpg'), '/products/pendant.jpg');
+  assert.equal(normalizeCatalogImageUrl('https://drive.google.com/drive/folders/abc123'), '');
+});
+
+test('Catalog Service - getProductBySlug excludes inactive products', async () => {
+  const catalog = await getCatalog();
+  const inactiveProduct = Array.from(catalog.values()).find(p => !p.isActive && p.slug);
+  if (inactiveProduct) {
+    const resolved = await getProductBySlug(inactiveProduct.slug);
+    assert.equal(resolved, null, 'Inactive product slug must not resolve');
+    const resolvedBySku = await getProductBySlug(inactiveProduct.sku);
+    assert.equal(resolvedBySku, null, 'Inactive product SKU must not resolve');
+  }
+});
+
+test('Catalog Service - rejects explicit zero currentStock even if Stock Status is In Stock', async () => {
+  const mockCatalog = new Map([
+    ['ZERO-SKU', {
+      sku: 'ZERO-SKU',
+      name: 'Zero Stock Ring',
+      category: 'Rings',
+      price: 499,
+      isActive: true,
+      stockStatus: 'In Stock',
+      isOutOfStock: false,
+      hasExplicitStock: true,
+      currentStock: 0
+    }],
+    ['UNSET-SKU', {
+      sku: 'UNSET-SKU',
+      name: 'Unset Stock Ring',
+      category: 'Rings',
+      price: 499,
+      isActive: true,
+      stockStatus: 'In Stock',
+      isOutOfStock: false,
+      hasExplicitStock: false,
+      currentStock: 10
+    }]
+  ]);
+
+  const zeroRes = await calculateOrderTotal([{ sku: 'ZERO-SKU', quantity: 1 }], '', mockCatalog);
+  assert.equal(zeroRes.ok, false);
+  assert.match(zeroRes.error, /out of stock/i);
+
+  const unsetRes = await calculateOrderTotal([{ sku: 'UNSET-SKU', quantity: 1 }], '', mockCatalog);
+  assert.equal(unsetRes.ok, true);
+});
+
+test('Catalog Service - parseOffersFromCSV enforces optional Start Date and End Date', () => {
+  const csv = [
+    'Offer Code,Banner / Offer Title,Discount Type,Discount Value,Min Order Value (INR),Applies To,Start Date,End Date,Live Status,Show on Website (Yes/No)',
+    'UNDATED10,Always Live,Percentage,10,₹0,All Products,,,Live,Yes',
+    'ACTIVE10,Current Promo,Percentage,10,₹0,All Products,2026-12-01,2026-12-10,Live,Yes',
+    'FUTURE10,Future Promo,Percentage,10,₹0,All Products,2026-12-20,2026-12-31,Live,Yes',
+    'ENDED10,Ended Promo,Percentage,10,₹0,All Products,2026-11-01,2026-12-05,Live,Yes'
+  ].join('\n');
+
+  const fixedNow = new Date(2026, 11, 6, 15, 0, 0, 0).getTime(); // Dec 6, 2026 15:00 local
+  const offers = parseOffersFromCSV(csv, fixedNow);
+
+  assert.equal(offers.has('UNDATED10'), true);
+  assert.equal(offers.has('ACTIVE10'), true);
+  assert.equal(offers.has('FUTURE10'), false);
+  assert.equal(offers.has('ENDED10'), false);
+
+  // End date must remain valid up to 23:59:59.999 on End Date
+  const endDayEvening = new Date(2026, 11, 10, 23, 30, 0, 0).getTime();
+  const offersEndDay = parseOffersFromCSV(csv, endDayEvening);
+  assert.equal(offersEndDay.has('ACTIVE10'), true);
 });

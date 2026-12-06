@@ -2,10 +2,27 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import createOrderHandler from '../api/create-order.js';
+import createOrderHandler, { buildRazorpayOrderOptions } from '../api/create-order.js';
 import verifyPaymentHandler from '../api/verify-payment.js';
 import { calculateOrderTotal, getCatalog } from '../api/catalog-service.js';
 import { saveOrder } from '../api/order-store.js';
+import { createAppServer } from '../server.js';
+
+let server;
+let baseUrl = '';
+
+test.before(async () => {
+  server = createAppServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  baseUrl = `http://127.0.0.1:${port}`;
+});
+
+test.after(async () => {
+  if (server) {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
 
 function createMockReqRes({ method = 'POST', body = {}, origin = '', ip = '203.0.113.10' } = {}) {
   const headersMap = {};
@@ -40,7 +57,7 @@ function createMockReqRes({ method = 'POST', body = {}, origin = '', ip = '203.0
 }
 
 test('Security Hardening - server enforces CSP without script unsafe-inline and blocks internal files', async () => {
-  const res = await fetch('http://localhost:3000/');
+  const res = await fetch(`${baseUrl}/`);
   assert.equal(res.status, 200);
   const csp = res.headers.get('content-security-policy') || '';
   assert.ok(csp.includes("default-src 'self'"), 'CSP must set default-src self');
@@ -50,8 +67,23 @@ test('Security Hardening - server enforces CSP without script unsafe-inline and 
   assert.equal(res.headers.get('cross-origin-opener-policy'), 'same-origin-allow-popups');
   assert.ok(res.headers.get('permissions-policy'));
 
-  for (const blockedPath of ['/lib/security.js', '/test/server-security.test.js', '/ECOM_UPGRADE_REPORT.md', '/README.txt']) {
-    const blockedRes = await fetch(`http://localhost:3000${blockedPath}`);
+  const blockedPaths = [
+    '/lib',
+    '/lib/security.js',
+    '/api',
+    '/api/_lib/security.js',
+    '/api/catalog-service.js',
+    '/api/order-store.js',
+    '/server.js',
+    '/package.json',
+    '/package-lock.json',
+    '/vercel.json',
+    '/test/server-security.test.js',
+    '/ECOM_UPGRADE_REPORT.md',
+    '/README.txt'
+  ];
+  for (const blockedPath of blockedPaths) {
+    const blockedRes = await fetch(`${baseUrl}${blockedPath}`);
     assert.equal(blockedRes.status, 403, `${blockedPath} must return 403 Forbidden`);
   }
 });
@@ -162,4 +194,22 @@ test('Security Hardening - verify-payment validates signature format and rejects
     else delete process.env.RAZORPAY_KEY_SECRET;
     if (prevKeyId !== undefined) process.env.RAZORPAY_KEY_ID = prevKeyId;
   }
+});
+
+test('Security Hardening - Razorpay order notes values are truncated to max 256 chars', () => {
+  const longAddress = 'A'.repeat(420);
+  const longPromo = 'P'.repeat(300);
+  const options = buildRazorpayOrderOptions({
+    amountInPaise: 53900,
+    receipt: 'rcpt_test_1',
+    customerName: 'N'.repeat(280),
+    customerPhone: '9876543210',
+    customerEmail: 'user@example.com',
+    deliveryAddress: longAddress,
+    promoCode: longPromo
+  });
+
+  assert.equal(options.notes.delivery_address.length, 256);
+  assert.equal(options.notes.customer_name.length, 256);
+  assert.equal(options.notes.promo_code.length, 256);
 });

@@ -7,7 +7,7 @@ import {
   createRateLimiter,
   getClientIp,
   sanitizePlainText
-} from '../lib/security.js';
+} from './_lib/security.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
