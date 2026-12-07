@@ -2593,8 +2593,8 @@ function syncQuickViewQtyUI() {
       addBtn.className = 'button button-disabled';
     }
     if (waBtn) {
-      waBtn.disabled = true;
-      waBtn.setAttribute('aria-disabled', 'true');
+      waBtn.disabled = false;
+      waBtn.removeAttribute('aria-disabled');
     }
     return;
   }
@@ -3215,18 +3215,14 @@ document.querySelectorAll('a[href*="wa.me/"]').forEach((anchor) => {
   anchor.href = anchor.href.replace(/wa\.me\/\d+/i, `wa.me/${getPanoojaWhatsAppNumber()}`);
 });
 
-// Quick View Buy via WhatsApp (with popup-blocker fallback button, no alert())
+// Quick View Ask / Product Inquiry via WhatsApp (support & questions only, no ordering)
 const qvWhatsappBtn = document.getElementById('quickViewWhatsappBtn');
 if (qvWhatsappBtn) {
   qvWhatsappBtn.addEventListener('click', () => {
-    if (!currentQuickViewProduct || currentQuickViewProduct.isOutOfStock || qvWhatsappBtn.disabled) return;
-    const itemTotal = currentQuickViewProduct.finalPrice * currentQuickViewQty;
-    const msg = `Hi PANOOJA! 👋 I would like to order:
-• *${currentQuickViewProduct.name}* (SKU: ${currentQuickViewProduct.sku})
-• Quantity: ${currentQuickViewQty}
-• Total: ₹${itemTotal.toLocaleString('en-IN')}
-
-Please share payment details and dispatch time!`;
+    if (!currentQuickViewProduct || qvWhatsappBtn.disabled) return;
+    const msg = currentQuickViewProduct.isOutOfStock
+      ? `Hi PANOOJA! 👋 Could you let me know when *${currentQuickViewProduct.name}* (SKU: ${currentQuickViewProduct.sku}) will be back in stock?`
+      : `Hi PANOOJA! 👋 I have a question about *${currentQuickViewProduct.name}* (SKU: ${currentQuickViewProduct.sku}) — could you help me with sizing, finish, or care details?`;
     const url = `https://wa.me/${getPanoojaWhatsAppNumber()}?text=${encodeURIComponent(msg)}`;
     let popupBlocked = false;
     try {
@@ -3250,7 +3246,7 @@ Please share payment details and dispatch time!`;
       linkBtn.target = '_blank';
       linkBtn.rel = 'noopener noreferrer';
       linkBtn.className = 'button button-whatsapp qv-wa-fallback';
-      linkBtn.textContent = 'Open WhatsApp to send your order';
+      linkBtn.textContent = 'Open WhatsApp Support';
       qvWhatsappBtn.parentNode.appendChild(linkBtn);
     }
   });

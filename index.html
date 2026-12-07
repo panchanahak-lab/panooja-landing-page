@@ -35,7 +35,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="preload" as="image" href="/hero-editorial.jpg" />
   
-  <link rel="stylesheet" href="/styles.css?v=21" />
+  <link rel="stylesheet" href="/styles.css?v=22" />
 
   <!-- Google Identity Services (Sign in with Google / Gmail) -->
   <meta name="google-signin-client_id" content="63300831514-5qg0db4qmdnfa5g4vkfqh339e3asriv2.apps.googleusercontent.com" />
@@ -82,7 +82,7 @@
       </div>
       <button type="button" class="announcement-arrow" id="annNextBtn" aria-label="Next offer">&#8250;</button>
     </div>
-    <a href="https://wa.me/917984528870?text=Hi%20PANOOJA!%20I%20need%20help%20with%20an%20order." class="announcement-wa" id="annWaLink" target="_blank" rel="noopener noreferrer">
+    <a href="https://wa.me/917984528870?text=Hi%20PANOOJA!%20I%20have%20a%20question%20for%20support." class="announcement-wa" id="annWaLink" target="_blank" rel="noopener noreferrer">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.711 2.598 2.669-.699c.969.54 1.771.82 2.791.82 3.182 0 5.768-2.587 5.768-5.766 0-3.18-2.586-5.766-5.768-5.766zm9.969 5.766c0 5.514-4.486 10-10 10-1.802 0-3.489-.479-4.945-1.312l-5.055 1.376 1.396-4.935c-.917-1.503-1.446-3.267-1.446-5.129 0-5.514 4.486-10 10-10s10 4.486 10 10z"/></svg>
       <span>WhatsApp help · Mon–Sat</span>
     </a>
@@ -220,8 +220,8 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z" /></svg>
           </div>
           <div class="trust-strip-text">
-            <h2 id="trustStripPaymentTitle">Easy WhatsApp ordering</h2>
-            <p id="trustStripPaymentDesc">Confirm your order and pay by UPI</p>
+            <h2 id="trustStripPaymentTitle">Secure UPI &amp; Cards</h2>
+            <p id="trustStripPaymentDesc">Encrypted online checkout via Razorpay (activating soon) · Quick WhatsApp help</p>
           </div>
         </div>
       </div>
@@ -330,8 +330,8 @@
           </div>
           <div class="trust-item reveal reveal-stagger" style="--stagger-index: 3;">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="trust-icon" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M8.625 12a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H8.25m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H12m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 0 1-2.555-.337A5.972 5.972 0 0 1 5.41 20.97a5.969 5.969 0 0 1-.474-.065 4.48 4.48 0 0 0 .978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25Z"></path></svg>
-            <strong>Real people on WhatsApp</strong>
-            <p>Direct order and styling support during studio hours.</p>
+            <strong>Quick WhatsApp Support</strong>
+            <p>Direct styling guidance, product help, and support during studio hours.</p>
           </div>
         </div>
       </div>
@@ -428,7 +428,7 @@
         </details>
         <details class="reveal">
           <summary>What payment methods do you accept?<span>+</span></summary>
-          <p id="faqPaymentAnswer">Order via WhatsApp — we confirm stock and share UPI payment details, and dispatch once payment is received.</p>
+          <p id="faqPaymentAnswer">Online payments via Razorpay (UPI, Google Pay, PhonePe, Cards &amp; Net Banking) are being activated shortly. Need product details, sizing advice, or launch updates? Reach us quickly on WhatsApp.</p>
         </details>
         <details class="reveal">
           <summary>What is your return &amp; exchange policy?<span>+</span></summary>
@@ -580,7 +580,7 @@
           <input type="text" id="checkoutName" name="name" required placeholder="e.g. Priya Sharma" autocomplete="name" />
         </div>
         <div class="form-group">
-          <label for="checkoutPhone">WhatsApp / Mobile Number *</label>
+          <label for="checkoutPhone">Mobile Number *</label>
           <input type="tel" id="checkoutPhone" name="phone" required placeholder="10-digit mobile number" pattern="[0-9]{10}" autocomplete="tel" />
         </div>
       </div>
@@ -680,18 +680,16 @@
       <!-- Inline Checkout Validation / Error Banner -->
       <p id="checkoutFormMessage" class="checkout-inline-error" role="alert" aria-live="polite"></p>
 
-      <!-- Checkout Options -->
+      <!-- Checkout Actions (Online Payments Only) -->
       <div class="checkout-actions-wrap" id="checkoutActionsWrap">
-        <button type="button" class="button button-whatsapp" id="checkoutWhatsappBtn">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.711 2.598 2.669-.699c.969.54 1.771.82 2.791.82 3.182 0 5.768-2.587 5.768-5.766 0-3.18-2.586-5.766-5.768-5.766zm9.969 5.766c0 5.514-4.486 10-10 10-1.802 0-3.489-.479-4.945-1.312l-5.055 1.376 1.396-4.935c-.917-1.503-1.446-3.267-1.446-5.129 0-5.514 4.486-10 10-10s10 4.486 10 10z"/></svg>
-          Order via WhatsApp
-        </button>
-        <button type="button" class="button button-primary" id="checkoutOnlineBtn" style="display: none;">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect><line x1="1" y1="10" x2="23" y2="10"></line></svg>
-          Pay Online (UPI / Cards / NetBanking via Razorpay)
+        <button type="button" class="button button-disabled" id="checkoutOnlineBtn" disabled>
+          Online Checkout Activating Soon (UPI / Cards)
         </button>
       </div>
-      <p class="checkout-note" id="checkoutPaymentNote">Pay by UPI after we confirm your order on WhatsApp · Replacement within 7 days for damaged, defective or wrong items. An uncut unboxing video is required.</p>
+      <p class="checkout-note" id="checkoutPaymentNote">Online checkout via Razorpay (UPI, Cards &amp; NetBanking) is activating shortly · Replacement within 7 days for damaged, defective or wrong items.</p>
+      <p class="checkout-support-row">
+        <a href="https://wa.me/917984528870?text=Hi%20PANOOJA!%20I%20have%20a%20question%20before%20checking%20out." id="checkoutWhatsappHelpLink" class="checkout-support-link" target="_blank" rel="noopener noreferrer">Need product or sizing help? Ask support on WhatsApp &rarr;</a>
+      </p>
     </form>
   </div>
 
@@ -770,9 +768,9 @@
 
         <div class="quick-view-actions">
           <button type="button" class="button button-primary" id="quickViewAddBtn">Add to Cart</button>
-          <button type="button" class="button button-whatsapp-outline" id="quickViewWhatsappBtn">
+          <button type="button" class="button button-whatsapp-outline" id="quickViewWhatsappBtn" aria-label="Ask about this jewellery on WhatsApp">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.711 2.598 2.669-.699c.969.54 1.771.82 2.791.82 3.182 0 5.768-2.587 5.768-5.766 0-3.18-2.586-5.766-5.768-5.766zm9.969 5.766c0 5.514-4.486 10-10 10-1.802 0-3.489-.479-4.945-1.312l-5.055 1.376 1.396-4.935c-.917-1.503-1.446-3.267-1.446-5.129 0-5.514 4.486-10 10-10s10 4.486 10 10z"/></svg>
-            Buy via WhatsApp
+            Ask on WhatsApp
           </button>
         </div>
 
@@ -807,9 +805,9 @@
   <!-- =============================================================
        FLOATING WHATSAPP CHAT BUTTON
   ============================================================= -->
-  <a href="https://wa.me/917984528870?text=Hi%20PANOOJA!%20I%20have%20a%20question%20about%20your%20jewellery." class="floating-whatsapp" id="floatingWhatsApp" target="_blank" rel="noopener noreferrer" aria-label="Chat with PANOOJA Stylist on WhatsApp">
+  <a href="https://wa.me/917984528870?text=Hi%20PANOOJA!%20I%20have%20a%20question%20about%20your%20jewellery." class="floating-whatsapp" id="floatingWhatsApp" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp Support &amp; Inquiry">
     <svg viewBox="0 0 24 24" fill="currentColor" width="24" height="24" aria-hidden="true"><path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.711 2.598 2.669-.699c.969.54 1.771.82 2.791.82 3.182 0 5.768-2.587 5.768-5.766 0-3.18-2.586-5.766-5.768-5.766zm9.969 5.766c0 5.514-4.486 10-10 10-1.802 0-3.489-.479-4.945-1.312l-5.055 1.376 1.396-4.935c-.917-1.503-1.446-3.267-1.446-5.129 0-5.514 4.486-10 10-10s10 4.486 10 10z"/></svg>
-    <span class="whatsapp-tooltip">Chat with Stylist<small>Mon–Sat, 10:00 AM – 7:00 PM IST</small></span>
+    <span class="whatsapp-tooltip">WhatsApp Help<small>Product inquiries &amp; support · Mon–Sat</small></span>
   </a>
 
   <!-- =============================================================
@@ -829,7 +827,7 @@
   <!-- Scripts -->
   <script src="/config.js?v=3" defer></script>
   <script src="/auth.js?v=7" defer></script>
-  <script src="/cart.js?v=15" defer></script>
-  <script src="/script.js?v=17" defer></script>
+  <script src="/cart.js?v=16" defer></script>
+  <script src="/script.js?v=18" defer></script>
 </body>
 </html>

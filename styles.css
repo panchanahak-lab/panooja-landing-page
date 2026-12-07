@@ -3172,6 +3172,24 @@ body.checkout-modal-open .checkout-modal {
   text-align: center;
   margin: 4px 0 0;
 }
+.checkout-support-row {
+  margin: 2px 0 0;
+  text-align: center;
+}
+.checkout-support-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: #047857;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.checkout-support-link:hover {
+  color: #065F46;
+}
 
 /* -------------------------------------------------------------
    FLOATING WHATSAPP CHAT BUTTON
@@ -3637,6 +3655,7 @@ body.checkout-modal-open .checkout-modal {
   .floating-whatsapp { bottom: 18px; right: 18px; width: 46px; height: 46px; }
   .floating-whatsapp svg { width: 22px; height: 22px; }
   .whatsapp-tooltip { display: none; }
+  footer { padding-bottom: 84px; }
 
   /* Cart Drawer Mobile */
   .cart-drawer { max-width: 100%; }

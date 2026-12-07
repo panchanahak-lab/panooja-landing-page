@@ -13,63 +13,60 @@ function getPanoojaBusinessHours() {
   return (typeof window !== 'undefined' && window.PANOOJA_CONFIG && window.PANOOJA_CONFIG.BUSINESS_HOURS) || 'Mon–Sat, 10:00 AM – 7:00 PM IST';
 }
 
-// Toggle Razorpay UI & payment copy consistently across the storefront
+function syncCheckoutActionButton(onlineBtn, onlineEnabled) {
+  if (!onlineBtn) return;
+  onlineBtn.style.display = '';
+  if (onlineEnabled) {
+    onlineBtn.disabled = false;
+    onlineBtn.className = 'button button-primary';
+    onlineBtn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect><line x1="1" y1="10" x2="23" y2="10"></line></svg> Pay Online (UPI / Cards / NetBanking via Razorpay)`;
+  } else {
+    onlineBtn.disabled = true;
+    onlineBtn.className = 'button button-disabled';
+    onlineBtn.textContent = 'Online Checkout Activating Soon (UPI / Cards)';
+  }
+}
+
+// Toggle Razorpay UI & payment copy consistently across the storefront (WhatsApp stays support-only)
 function syncPaymentModeUI() {
   const onlineEnabled = isOnlinePaymentsEnabled();
 
-  const modalWrap = document.getElementById('checkoutActionsWrap');
-  const modalWaBtn = document.getElementById('checkoutWhatsappBtn');
-  const modalOnlineBtn = document.getElementById('checkoutOnlineBtn');
-  if (modalOnlineBtn) {
-    modalOnlineBtn.style.display = onlineEnabled ? '' : 'none';
-    modalOnlineBtn.disabled = !onlineEnabled;
-    if (onlineEnabled && modalWrap && modalWaBtn) {
-      modalWrap.insertBefore(modalOnlineBtn, modalWaBtn);
-    }
-  }
-
-  const pageWrap = document.getElementById('pageCheckoutActionsWrap');
-  const pageWaBtn = document.getElementById('pageCheckoutWhatsappBtn');
-  const pageOnlineBtn = document.getElementById('pageCheckoutOnlineBtn');
-  if (pageOnlineBtn) {
-    pageOnlineBtn.style.display = onlineEnabled ? '' : 'none';
-    pageOnlineBtn.disabled = !onlineEnabled;
-    if (onlineEnabled && pageWrap && pageWaBtn) {
-      pageWrap.insertBefore(pageOnlineBtn, pageWaBtn);
-    }
-  }
+  syncCheckoutActionButton(document.getElementById('checkoutOnlineBtn'), onlineEnabled);
+  syncCheckoutActionButton(document.getElementById('pageCheckoutOnlineBtn'), onlineEnabled);
 
   const trustTitle = document.getElementById('trustStripPaymentTitle');
   const trustDesc = document.getElementById('trustStripPaymentDesc');
-  if (trustTitle) trustTitle.textContent = onlineEnabled ? 'Secure UPI & Cards' : 'Easy WhatsApp ordering';
-  if (trustDesc) trustDesc.textContent = onlineEnabled ? '100% encrypted checkout via Razorpay & WhatsApp' : 'Confirm your order and pay by UPI';
+  if (trustTitle) trustTitle.textContent = 'Secure UPI & Cards';
+  if (trustDesc) {
+    trustDesc.textContent = onlineEnabled
+      ? '100% encrypted checkout via Razorpay · UPI, Cards & NetBanking'
+      : 'Encrypted online checkout via Razorpay (activating soon) · Quick WhatsApp help';
+  }
 
   const faqPayment = document.getElementById('faqPaymentAnswer');
   if (faqPayment) {
     faqPayment.textContent = onlineEnabled
-      ? 'We support 100% secure online payments through Razorpay, including UPI (Google Pay, PhonePe, Paytm), Debit/Credit Cards, and Net Banking. You can also complete your order seamlessly via WhatsApp with one click!'
-      : 'Order via WhatsApp — we confirm stock and share UPI payment details, and dispatch once payment is received.';
+      ? 'We accept 100% secure online payments through Razorpay, including UPI (Google Pay, PhonePe, Paytm), Debit/Credit Cards, and Net Banking. Need product or sizing help? Reach us quickly on WhatsApp!'
+      : 'Online payments via Razorpay (UPI, Google Pay, PhonePe, Cards & Net Banking) are being activated shortly. Need product details, sizing advice, or launch updates? Reach us quickly on WhatsApp.';
   }
 
   const modalNote = document.getElementById('checkoutPaymentNote');
   if (modalNote) {
     modalNote.textContent = onlineEnabled
       ? '🔒 100% Encrypted Checkout via Razorpay · Replacement within 7 days for damaged, defective or wrong items. An uncut unboxing video is required.'
-      : 'Pay by UPI after we confirm your order on WhatsApp · Replacement within 7 days for damaged, defective or wrong items. An uncut unboxing video is required.';
+      : 'Online checkout via Razorpay (UPI, Cards & NetBanking) is activating shortly · Replacement within 7 days for damaged, defective or wrong items.';
   }
 
   const pageNote = document.getElementById('pageCheckoutPaymentNote');
   if (pageNote) {
     pageNote.textContent = onlineEnabled
       ? '🔒 100% Encrypted Checkout via Razorpay'
-      : 'Pay by UPI after we confirm your order on WhatsApp';
+      : 'Online checkout via Razorpay (UPI, Cards & NetBanking) is activating shortly';
   }
 
   const privacyPayment = document.getElementById('privacyPaymentText');
   if (privacyPayment) {
-    privacyPayment.textContent = onlineEnabled
-      ? 'PANOOJA never stores, views, or processes your credit card numbers, debit card details, or UPI PINs. All online payments are securely processed through RBI-authorized payment aggregators (Razorpay) using 256-bit SSL encryption adhering to PCI-DSS Level 1 compliance.'
-      : 'Orders are confirmed on WhatsApp and paid by UPI. We never ask for your UPI PIN or card details.';
+    privacyPayment.textContent = 'PANOOJA never stores, views, or processes your credit card numbers, debit card details, or UPI PINs. All online payments are securely processed through RBI-authorized payment aggregators (Razorpay) using 256-bit SSL encryption adhering to PCI-DSS Level 1 compliance.';
   }
 }
 
@@ -1451,7 +1448,7 @@ function readAndValidateCheckoutFields(isPageCheckout = false) {
 
   const cleanPhone = normalizeIndianPhone(phone);
   if (!cleanPhone || !/^[6-9]\d{9}$/.test(cleanPhone)) {
-    setCheckoutInlineMessage('Please enter a valid 10-digit Indian mobile / WhatsApp number (starting with 6, 7, 8, or 9).', isPageCheckout, 'error');
+    setCheckoutInlineMessage('Please enter a valid 10-digit Indian mobile number (starting with 6, 7, 8, or 9).', isPageCheckout, 'error');
     if (phoneInput) phoneInput.focus();
     return null;
   }
@@ -1512,119 +1509,16 @@ function closeStatusModal(modal) {
   modal.remove();
 }
 
-// Confirmation screen shown after tapping Order via WhatsApp (keeps bag intact until user taps "I've sent my order")
-function showWhatsappConfirmationScreen({ inquiryRef, total, waUrl, popupBlocked = false, triggerEl = null }) {
-  const existing = document.getElementById('whatsappOrderConfirmModal');
-  if (existing) closeStatusModal(existing);
-
-  const businessHours = getPanoojaBusinessHours();
-  const modal = document.createElement('div');
-  modal.id = 'whatsappOrderConfirmModal';
-  modal.className = 'status-modal-backdrop';
-  modal.setAttribute('role', 'dialog');
-  modal.setAttribute('aria-modal', 'true');
-  modal.setAttribute('aria-labelledby', 'waConfirmTitle');
-
-  const blockedNotice = popupBlocked
-    ? `<div id="waPopupBlockedNotice" class="status-modal-notice" role="alert">
-        Your browser blocked the automatic WhatsApp pop-up. Tap <strong>Open WhatsApp to send your order</strong> below to continue.
-      </div>`
-    : '';
-
-  modal.innerHTML = `
-    <div class="status-modal-card">
-      <div class="status-modal-icon is-whatsapp" aria-hidden="true">✓</div>
-      <h3 id="waConfirmTitle" class="status-modal-title">Send Your Order on WhatsApp</h3>
-      <p class="status-modal-desc">
-        We keep your bag saved here until you confirm below. Once sent on WhatsApp, we&rsquo;ll confirm stock and share UPI payment details within <strong>${escapeCartHtml(businessHours)}</strong>.
-      </p>
-      ${blockedNotice}
-      <div class="status-modal-summary">
-        <div><strong>Reference:</strong> #${escapeCartHtml(inquiryRef)}</div>
-        <div><strong>Estimated Total:</strong> ₹${Number(total || 0).toLocaleString('en-IN')} <span class="status-modal-tax-note">(Inclusive of all taxes)</span></div>
-      </div>
-      <div class="status-modal-actions">
-        <a href="${escapeCartHtml(waUrl)}" target="_blank" rel="noopener noreferrer" id="waConfirmOpenLink" class="button button-whatsapp status-modal-btn">
-          Open WhatsApp to send your order
-        </a>
-        <button type="button" class="button button-primary status-modal-btn" id="waConfirmSentBtn">
-          I&rsquo;ve sent my order
-        </button>
-        <button type="button" class="button button-secondary status-modal-btn" id="waConfirmCloseBtn">
-          Keep Bag &amp; Go Back
-        </button>
-      </div>
-    </div>
-  `;
-
-  document.body.appendChild(modal);
-
-  if (window.PanoojaDialog && typeof window.PanoojaDialog.open === 'function') {
-    window.PanoojaDialog.open(modal, triggerEl, () => closeStatusModal(modal));
+// =============================================================
+// RAZORPAY STANDARD WEB CHECKOUT INTEGRATION
+// =============================================================
+async function payWithRazorpay(isPageCheckout = false) {
+  if (!isOnlinePaymentsEnabled()) {
+    setCheckoutInlineMessage('Online card/UPI checkout is being activated shortly. Feel free to ask our team any product questions on WhatsApp.', isPageCheckout, 'error');
+    return;
   }
 
-  const sentBtn = document.getElementById('waConfirmSentBtn');
-  if (sentBtn) {
-    sentBtn.addEventListener('click', () => {
-      cart = [];
-      appliedCoupon = null;
-      saveCart();
-      closeStatusModal(modal);
-    });
-  }
-  const closeBtn = document.getElementById('waConfirmCloseBtn');
-  if (closeBtn) {
-    closeBtn.addEventListener('click', () => closeStatusModal(modal));
-  }
-  modal.addEventListener('click', (e) => {
-    if (e.target === modal) closeStatusModal(modal);
-  });
-}
-
-// Synchronous local bag/stock/active verification prior to user-gesture WhatsApp popup
-function validateCartItemsSyncForCheckout() {
-  if (!Array.isArray(cart) || cart.length === 0) {
-    return 'Your shopping bag is empty. Please add items before checking out.';
-  }
-  if (cart.length > 50) {
-    return 'Too many distinct items in your shopping bag. Please order up to 50 items at a time.';
-  }
-  for (const item of cart) {
-    const qty = Number(item && item.quantity);
-    if (!Number.isFinite(qty) || qty < 1) {
-      return `Invalid quantity for "${(item && item.title) || 'bag item'}". Please review your shopping bag.`;
-    }
-    const catalogItem = getCatalogProductForCartItem(item);
-    const label = (catalogItem && catalogItem.name) || (item && item.title) || (item && (item.sku || item.id)) || 'This item';
-    if (catalogItem) {
-      if (catalogItem.isActive === false) {
-        return `"${label}" is no longer available. Please remove it from your bag to continue.`;
-      }
-      if (catalogItem.isOutOfStock || (catalogItem.currentStockNum !== null && catalogItem.currentStockNum <= 0)) {
-        return `"${label}" is currently out of stock. Please remove it from your bag to continue.`;
-      }
-      if (Number(catalogItem.finalPrice) < 1) {
-        return `"${label}" is currently unavailable.`;
-      }
-    }
-    const maxQty = getCartItemMaxQty(item);
-    if (maxQty <= 0) {
-      return `"${label}" is currently out of stock. Please remove it from your bag to continue.`;
-    }
-    if (Math.floor(qty) > maxQty) {
-      return `Only ${maxQty} left in stock for "${label}". Please adjust the quantity in your bag.`;
-    }
-  }
-  return '';
-}
-
-// Generate formatted WhatsApp Order Text, validate locally & open tab synchronously inside click gesture, then verify server-side
-async function orderViaWhatsApp(isPageCheckout = false) {
-  const waBtn = isPageCheckout
-    ? document.getElementById('pageCheckoutWhatsappBtn')
-    : document.getElementById('checkoutWhatsappBtn');
-  if (waBtn && waBtn.disabled) return;
-
+  const btnEl = isPageCheckout ? document.getElementById('pageCheckoutOnlineBtn') : document.getElementById('checkoutOnlineBtn');
   const details = readAndValidateCheckoutFields(isPageCheckout);
   if (!details) return;
 
@@ -1633,145 +1527,6 @@ async function orderViaWhatsApp(isPageCheckout = false) {
     setCheckoutInlineMessage(localStockError, isPageCheckout, 'error');
     return;
   }
-
-  const { name, cleanPhone, email, street, landmark, city, state, cleanPincode, fullAddress } = details;
-  const { subtotal, discountInfo, shippingFee, grandTotal } = calculateCartTotals();
-  const inquiryRef = 'INQ-' + Date.now().toString(36).toUpperCase() + '-' + Math.floor(100 + Math.random() * 900);
-
-  let itemsListText = '';
-  cart.forEach((item, index) => {
-    itemsListText += `${index + 1}. *${item.title}* (SKU: ${item.sku || item.id || 'N/A'}) x ${item.quantity} - ₹${(item.price * item.quantity).toLocaleString('en-IN')}\n`;
-  });
-
-  const emailLine = email ? `• Email: ${email}\n` : '';
-  const landmarkLine = landmark ? `• Landmark: ${landmark}\n` : '';
-  let discountLine = '';
-  if (discountInfo.valid && discountInfo.amount > 0) {
-    discountLine = `• Discount (${discountInfo.code}): -₹${discountInfo.amount.toLocaleString('en-IN')}\n`;
-  } else if (discountInfo.valid && discountInfo.isFreeShip) {
-    discountLine = `• Coupon Applied (${discountInfo.code}): Free Shipping\n`;
-  }
-
-  const message = `✨ *PANOOJA ORDER INQUIRY* ✨
-Reference: #${inquiryRef}
-
-👤 *Customer Details:*
-• Name: ${name}
-• WhatsApp Phone: +91 ${cleanPhone}
-${emailLine}• House/Flat & Street: ${street}
-${landmarkLine}• City: ${city}
-• State: ${state}
-• PIN Code: ${cleanPincode}
-
-🛍️ *Items in Bag:*
-${itemsListText}
-💰 *Estimated Payable (Inclusive of all taxes):*
-• Subtotal: ₹${subtotal.toLocaleString('en-IN')}
-${discountLine}• Pan-India Delivery (2–5 business days): ${shippingFee === 0 ? 'FREE' : '₹' + shippingFee}
-• *Total Amount: ₹${grandTotal.toLocaleString('en-IN')}*
-
-Please confirm stock and share UPI payment details!`;
-
-  const waUrl = `https://wa.me/${PANOOJA_WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
-  const originalBtnHtml = waBtn ? waBtn.innerHTML : '';
-
-  // Open blank tab synchronously inside the user click gesture (before await fetch) so Safari/iOS does not block the popup
-  let waWin = null;
-  let popupBlocked = false;
-  try {
-    waWin = window.open('', '_blank');
-    if (!waWin || waWin.closed || typeof waWin.closed === 'undefined') {
-      popupBlocked = true;
-      waWin = null;
-    }
-  } catch (e) {
-    popupBlocked = true;
-    waWin = null;
-  }
-
-  if (waBtn) {
-    waBtn.disabled = true;
-    waBtn.textContent = 'Checking stock & confirming...';
-  }
-
-  // Verify stock/price/coupon server-side, then navigate the pre-opened window or close it on 400 rejection
-  try {
-    const orderRes = await fetch('/api/create-order', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        order_channel: 'whatsapp',
-        receipt: inquiryRef,
-        items: cart.map(item => ({ sku: item.sku || item.id, quantity: item.quantity })),
-        promo_code: discountInfo.valid ? discountInfo.code : '',
-        customer_name: name,
-        customer_phone: cleanPhone,
-        customer_email: email,
-        delivery_address: fullAddress
-      })
-    });
-
-    if (orderRes.status === 400) {
-      const errData = await orderRes.json().catch(() => ({}));
-      try {
-        if (waWin && !waWin.closed) waWin.close();
-      } catch (closeErr) {}
-      setCheckoutInlineMessage(
-        errData.error || 'Please review your shopping bag items and try again.',
-        isPageCheckout,
-        'error'
-      );
-      if (waBtn) {
-        waBtn.disabled = false;
-        waBtn.innerHTML = originalBtnHtml;
-      }
-      return;
-    }
-  } catch (e) {
-    // Graceful fallback to direct WhatsApp inquiry on network/5xx error
-    console.debug('Inquiry pre-check fallback note:', e);
-  }
-
-  if (waBtn) {
-    waBtn.disabled = false;
-    waBtn.innerHTML = originalBtnHtml;
-  }
-
-  // Navigate pre-opened tab safely without alert(); fall back cleanly if blocked or closed
-  if (waWin && !waWin.closed) {
-    try { waWin.opener = null; } catch (err) {}
-    try {
-      waWin.location.href = waUrl;
-    } catch (navErr) {
-      popupBlocked = true;
-    }
-  } else {
-    popupBlocked = true;
-  }
-
-  const returnTrigger = isPageCheckout ? waBtn : document.getElementById('navCart');
-  if (!isPageCheckout) closeCheckoutModal({ restoreFocus: false });
-  showWhatsappConfirmationScreen({
-    inquiryRef,
-    total: grandTotal,
-    waUrl,
-    popupBlocked,
-    triggerEl: returnTrigger
-  });
-}
-
-// =============================================================
-// RAZORPAY STANDARD WEB CHECKOUT INTEGRATION
-// =============================================================
-async function payWithRazorpay(isPageCheckout = false) {
-  if (!isOnlinePaymentsEnabled()) {
-    setCheckoutInlineMessage('Online card/UPI checkout is currently unavailable. Please complete your order via WhatsApp.', isPageCheckout, 'error');
-    return;
-  }
-
-  const btnEl = isPageCheckout ? document.getElementById('pageCheckoutOnlineBtn') : document.getElementById('checkoutOnlineBtn');
-  const details = readAndValidateCheckoutFields(isPageCheckout);
-  if (!details) return;
 
   const { name, cleanPhone, email, fullAddress, cleanPincode } = details;
   const { discountInfo, grandTotal } = calculateCartTotals();
@@ -2177,16 +1932,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const onlineBtn = isPage
         ? document.getElementById('pageCheckoutOnlineBtn')
         : document.getElementById('checkoutOnlineBtn');
-      const waBtn = isPage
-        ? document.getElementById('pageCheckoutWhatsappBtn')
-        : document.getElementById('checkoutWhatsappBtn');
 
       if (isOnlinePaymentsEnabled() && onlineBtn && !onlineBtn.disabled && onlineBtn.style.display !== 'none') {
         payWithRazorpay(isPage);
-      } else if (waBtn && !waBtn.disabled) {
-        orderViaWhatsApp(isPage);
-      } else {
-        readAndValidateCheckoutFields(isPage);
+      } else if (readAndValidateCheckoutFields(isPage)) {
+        setCheckoutInlineMessage('Online card/UPI checkout is being activated shortly. Feel free to ask our team any product questions on WhatsApp.', isPage, 'error');
       }
     });
     formEl.addEventListener('input', () => {
@@ -2197,22 +1947,13 @@ document.addEventListener('DOMContentLoaded', () => {
   bindCheckoutForm(document.getElementById('drawerCheckoutForm'), false);
   bindCheckoutForm(document.getElementById('pageCheckoutForm'), true);
 
-  // Wire up page-level checkout summary & actions directly (avoids inline scripts in checkout.html)
+  // Wire up page-level & modal online checkout actions
   renderPageCheckout();
-  const pageCheckoutWhatsappBtn = document.getElementById('pageCheckoutWhatsappBtn');
-  if (pageCheckoutWhatsappBtn) {
-    pageCheckoutWhatsappBtn.addEventListener('click', () => orderViaWhatsApp(true));
-  }
   const pageCheckoutOnlineBtn = document.getElementById('pageCheckoutOnlineBtn');
   if (pageCheckoutOnlineBtn) {
     pageCheckoutOnlineBtn.addEventListener('click', () => payWithRazorpay(true));
   }
 
-  // Checkout Actions: WhatsApp & Online (Modal)
-  const checkoutWhatsappBtn = document.getElementById('checkoutWhatsappBtn');
-  if (checkoutWhatsappBtn) {
-    checkoutWhatsappBtn.addEventListener('click', () => orderViaWhatsApp(false));
-  }
   const checkoutOnlineBtn = document.getElementById('checkoutOnlineBtn');
   if (checkoutOnlineBtn) {
     checkoutOnlineBtn.addEventListener('click', () => payWithRazorpay(false));
@@ -2287,7 +2028,6 @@ window.openCartDrawer = openCartDrawer;
 window.closeCartDrawer = closeCartDrawer;
 window.closeCheckoutModal = closeCheckoutModal;
 window.addToCart = addToCart;
-window.orderViaWhatsApp = orderViaWhatsApp;
 window.renderPageCheckout = renderPageCheckout;
 window.renderLegacyCart = renderLegacyCart;
 window.applyPromoCode = applyPromoCode;

@@ -159,13 +159,13 @@ export default async function handler(req, res) {
 
       // Optional Google Sheet / Email notification via Google Apps Script webhook
       let forwardedToSheet = false;
-      const webhookUrl = process.env.GOOGLE_ORDERS_SCRIPT_URL || process.env.GOOGLE_APPS_SCRIPT_URL;
-      const formSecret = process.env.FORM_SECRET;
+      const webhookUrl = String(process.env.GOOGLE_ORDERS_SCRIPT_URL || process.env.GOOGLE_APPS_SCRIPT_URL || '').trim();
+      const formSecret = String(process.env.FORM_SECRET || '').trim();
       if (webhookUrl && formSecret) {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 5000);
         try {
           const itemsSummary = itemsList.map(i => `${i.name} (${i.sku}) x ${i.quantity} = ₹${i.itemTotal}`).join(' | ');
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 5000);
           const hookRes = await fetch(webhookUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -189,10 +189,14 @@ export default async function handler(req, res) {
             }),
             signal: controller.signal
           });
-          clearTimeout(timeoutId);
-          forwardedToSheet = hookRes.ok;
+          if (hookRes.ok) {
+            const hookData = await hookRes.json().catch(() => ({}));
+            forwardedToSheet = hookData.ok !== false && hookData.status !== 'error';
+          }
         } catch (hookErr) {
-          console.warn('WhatsApp order webhook note:', hookErr.message);
+          console.warn('Order webhook note:', hookErr.message);
+        } finally {
+          clearTimeout(timeoutId);
         }
       }
 
