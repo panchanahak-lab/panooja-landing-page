@@ -243,7 +243,10 @@ export async function fetchCatalog(forceRefresh = false) {
         item['Google Drive Share Link'],
         item['Drive Link 2'],
         item['Drive Link 3'],
-        item['Drive Link 4']
+        item['Drive Link 4'],
+        // Photo 5 onwards: one cell holding several links (one per line or comma-separated)
+        ...String(item['More Image Links (Auto)'] || item['More Image Links'] || '')
+          .split(/[\s,]+/).filter(Boolean)
       ].map(raw => normalizeCatalogImageUrl(raw)).filter(Boolean)));
 
       const rawCategory = item['Category'] || 'Jewellery';

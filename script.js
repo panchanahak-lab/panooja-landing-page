@@ -1748,6 +1748,11 @@ function findProductBySlugOrSku(query) {
   return null;
 }
 
+// Split a cell that holds several image links (newline, comma or space separated)
+function splitImageLinks(raw) {
+  return String(raw || '').split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
+}
+
 // Collect all non-empty, unique image URLs from the Google Sheet columns:
 // Direct Image URL (Auto), Direct Image URL 2 (Auto), Direct Image URL 3 (Auto), Direct Image URL 4 (Auto)
 function extractProductImages(item, categoryKey) {
@@ -1763,7 +1768,9 @@ function extractProductImages(item, categoryKey) {
     item['Google Drive Share Link'],
     item['Drive Link 2'],
     item['Drive Link 3'],
-    item['Drive Link 4']
+    item['Drive Link 4'],
+    // Photo 5 onwards: one cell holding several links (one per line or comma-separated)
+    ...splitImageLinks(item['More Image Links (Auto)'] || item['More Image Links'])
   ];
 
   const collected = [];
