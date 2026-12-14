@@ -159,7 +159,10 @@ export default async function handler(req, res) {
     : [toAbsoluteImgUrl(product.image)];
   const firstImage = absoluteImages[0] || 'https://www.panooja.com/og-image.jpg';
   const seoTitle = product.seoTitle || `${product.name} | Anti-Tarnish Jewellery — PANOOJA`;
-  const seoDesc = product.seoDescription || product.description || 'Shop waterproof, anti-tarnish everyday jewellery made with 316L stainless steel by PANOOJA.';
+  const seoDesc = product.seoDescription || product.description || 'Shop waterproof, anti-tarnish everyday jewellery made with 304L stainless steel by PANOOJA.';
+  // Steel grade for structured data: read from the sheet's "Material & Finish" text, default 304L
+  const materialText = ((product.specs || []).find(s => s.label === 'Material & Finish') || {}).value || '';
+  const productMaterial = /316\s*L/i.test(materialText) ? '316L Stainless Steel' : '304L Stainless Steel';
   const numericPrice = Number(product.price) || 0;
   const shippingFee = numericPrice >= 799 ? 0 : 79;
 
@@ -173,6 +176,7 @@ export default async function handler(req, res) {
     'description': seoDesc,
     'image': absoluteImages,
     'category': product.category,
+    'material': productMaterial,
     'brand': {
       '@type': 'Brand',
       'name': 'PANOOJA'

@@ -77,7 +77,7 @@ The PANOOJA website has been upgraded from a pre-launch landing page into a live
 ### D. Conversion Trust & SEO Optimization
 - **4-Item Trust Strip (Below Hero):**
   1. 💧 **Waterproof & Sweatproof:** Shower, swim & daily wear without tarnishing
-  2. ✨ **Hypoallergenic 316L Steel:** Zero nickel or lead — 100% skin safe
+  2. ✨ **Hypoallergenic 304L Steel:** Zero nickel or lead — 100% skin safe
   3. 🚚 **Free Shipping ₹799+:** Express 3–5 business day pan-India delivery
   4. 🔒 **Secure UPI & Cards:** 100% encrypted checkout via Cashfree & WhatsApp
 - **Floating WhatsApp Concierge:**

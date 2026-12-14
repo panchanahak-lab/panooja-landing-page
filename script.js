@@ -1510,11 +1510,11 @@ function slugify(text) {
 // Default Storefront SEO Metadata (reverted on closing quick view & dynamically kept in sync with live categories)
 const DEFAULT_SEO = {
   title: 'PANOOJA — Waterproof & Anti-Tarnish Jewellery India | Earrings, Pendants & Chains',
-  description: 'Shop waterproof, anti-tarnish everyday jewellery at PANOOJA India. 316L stainless steel earrings, pendants & chains with free shipping over ₹799.',
+  description: 'Shop waterproof, anti-tarnish everyday jewellery at PANOOJA India. 304L stainless steel earrings, pendants & chains with free shipping over ₹799.',
   canonical: 'https://www.panooja.com/',
   ogType: 'website',
   ogTitle: 'PANOOJA — Waterproof & Anti-Tarnish Jewellery India',
-  ogDescription: 'Shop waterproof, anti-tarnish everyday jewellery at PANOOJA India. 316L stainless steel earrings, pendants & chains with free shipping over ₹799.',
+  ogDescription: 'Shop waterproof, anti-tarnish everyday jewellery at PANOOJA India. 304L stainless steel earrings, pendants & chains with free shipping over ₹799.',
   ogImage: 'https://www.panooja.com/og-image.jpg',
   ogUrl: 'https://www.panooja.com/'
 };
@@ -1539,7 +1539,7 @@ function updateHomepageSeoFromLiveCategories(activeCategoryKeys) {
   const categoryListLower = activeLabels.length > 0 ? activeLabels.join(', ').toLowerCase() : 'everyday jewellery';
 
   DEFAULT_SEO.title = `PANOOJA — Waterproof & Anti-Tarnish Jewellery India | ${categoryListText}`;
-  DEFAULT_SEO.description = `Shop waterproof, anti-tarnish everyday jewellery at PANOOJA India. 316L stainless steel ${categoryListLower} with free shipping over ₹799.`;
+  DEFAULT_SEO.description = `Shop waterproof, anti-tarnish everyday jewellery at PANOOJA India. 304L stainless steel ${categoryListLower} with free shipping over ₹799.`;
   DEFAULT_SEO.ogDescription = DEFAULT_SEO.description;
 
   if (!document.body.classList.contains('quick-view-open')) {
@@ -2167,7 +2167,7 @@ function injectProductSchema(products) {
       'url': itemUrl,
       'name': item.name,
       'sku': item.sku,
-      'description': item.seoDescription || item.desc || 'Waterproof and anti-tarnish 316L stainless steel jewellery by PANOOJA.',
+      'description': item.seoDescription || item.desc || 'Waterproof and anti-tarnish 304L stainless steel jewellery by PANOOJA.',
       'image': itemImages,
       'category': item.category,
       'brand': {
@@ -2307,7 +2307,7 @@ function parseCatalogRows(csvData) {
     const rawSlug = (item['SEO URL Slug (Auto)'] || item['SEO URL Slug'] || item['Slug'] || '').trim().replace(/^\/product\//, '').replace(/^\//, '');
     const slug = rawSlug || slugify(name || sku);
     const rawSeoTitle = (item['SEO Title (Auto)'] || item['SEO Title'] || '').trim() || `${name} | Anti-Tarnish ${category} — PANOOJA`;
-    const rawSeoDesc = (item['SEO Meta Description (Auto)'] || item['SEO Meta Description'] || '').trim() || popupDesc || `${name} — Waterproof, anti-tarnish 316L stainless steel ${category} by PANOOJA.`;
+    const rawSeoDesc = (item['SEO Meta Description (Auto)'] || item['SEO Meta Description'] || '').trim() || popupDesc || `${name} — Waterproof, anti-tarnish 304L stainless steel ${category} by PANOOJA.`;
     const seoTitle = normalizeSeoCategoryCopy(rawSeoTitle, categoryKey);
     const seoDescription = normalizeSeoCategoryCopy(rawSeoDesc, categoryKey);
     const seoKeywords = (item['SEO Keywords (Auto)'] || item['SEO Keywords'] || '').trim();
