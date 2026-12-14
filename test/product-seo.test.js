@@ -71,7 +71,7 @@ test('Product SEO - server renders unique SEO tags, visible QuickView H1, and Op
     assert.ok(html.includes(firstProduct.image.replace(/&/g, '&amp;')), 'SSR #quickViewImg must include normalized product image URL');
   }
 
-  // Verify Individual Product Schema JSON-LD (with shipping & return policy, without material claims)
+  // Verify Individual Product Schema JSON-LD (with material, shipping & return policy)
   assert.ok(html.includes('id="serverProductSchema"'), 'HTML must include individual Product Schema script');
   assert.ok(html.includes('"@type": "Product"'), 'Schema must declare @type Product');
   assert.ok(html.includes(`"sku": "${firstProduct.sku}"`), 'Schema must include product SKU');
@@ -80,7 +80,7 @@ test('Product SEO - server renders unique SEO tags, visible QuickView H1, and Op
   assert.ok(!html.includes('"category": "Necklaces"'), 'Schema must not use old Necklaces label');
   assert.ok(!html.includes('Anti-Tarnish Necklaces'), 'HTML SEO metadata must use Pendants & Chains instead of Necklaces');
   assert.ok(html.includes('id="quickViewBreadcrumb"'), 'Product page must render breadcrumb navigation');
-  assert.ok(!html.includes('"material"'), 'Schema must not include removed material claims');
+  assert.match(html, /"material":\s*"(?:304L|316L) Stainless Steel"/, 'Schema must include product stainless steel material');
   assert.ok(html.includes('"shippingDetails"'), 'Schema must include shippingDetails');
   assert.ok(html.includes('"hasMerchantReturnPolicy"'), 'Schema must include hasMerchantReturnPolicy');
   assert.ok(html.includes(`<h1 id="quickViewTitle" class="quick-view-title">${firstProduct.name}</h1>`), 'Product page must render product name as H1');
