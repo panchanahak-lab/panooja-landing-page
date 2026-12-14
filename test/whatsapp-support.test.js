@@ -37,7 +37,7 @@ test('Storefront - all active HTML pages include quick WhatsApp support link and
   for (const file of ACTIVE_HTML_PAGES) {
     const html = fs.readFileSync(file, 'utf8');
     assert.ok(html.includes('id="floatingWhatsApp"'), `${file} must include floating WhatsApp support button`);
-    assert.ok(html.includes('styles.css?v=24'), `${file} must reference styles.css?v=24`);
+    assert.ok(html.includes('styles.css?v=25'), `${file} must reference styles.css?v=25`);
     assert.ok(html.includes('cart.js?v=16'), `${file} must reference cart.js?v=16`);
     assert.ok(html.includes('script.js?v=18'), `${file} must reference script.js?v=18`);
   }
@@ -51,12 +51,12 @@ test('Storefront - all active HTML pages include quick WhatsApp support link and
   assert.ok(checkoutHtml.includes('id="pageCheckoutWhatsappHelpLink"'), 'Checkout page must include WhatsApp support link');
 });
 
-test('Storefront - mobile product grid configures 4 columns to fit 8 products on screen', () => {
+test('Storefront - mobile product grid configures 2 columns (left and right pairs)', () => {
   const css = fs.readFileSync('styles.css', 'utf8');
   const mobileMediaMatch = css.match(/@media\s*\(max-width:\s*767px\)\s*\{[\s\S]*$/);
   assert.ok(mobileMediaMatch, 'Mobile breakpoint <= 767px must exist');
-  assert.match(mobileMediaMatch[0], /\.product-grid\s*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/);
-  assert.match(mobileMediaMatch[0], /\.signature-grid[\s\S]*?grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(mobileMediaMatch[0], /\.product-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(mobileMediaMatch[0], /\.signature-grid[\s\S]*?grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(mobileMediaMatch[0], /\.product-card\s+\.carousel-arrow\s*\{\s*display:\s*none;\s*\}/);
 });
 
