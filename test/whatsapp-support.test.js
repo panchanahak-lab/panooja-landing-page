@@ -39,7 +39,7 @@ test('Storefront - all active HTML pages include quick WhatsApp support link and
     assert.ok(html.includes('id="floatingWhatsApp"'), `${file} must include floating WhatsApp support button`);
     assert.ok(html.includes('styles.css?v=25'), `${file} must reference styles.css?v=25`);
     assert.ok(html.includes('cart.js?v=16'), `${file} must reference cart.js?v=16`);
-    assert.ok(html.includes('script.js?v=18'), `${file} must reference script.js?v=18`);
+    assert.ok(html.includes('script.js?v=19'), `${file} must reference script.js?v=19`);
   }
 
   const indexHtml = fs.readFileSync('index.html', 'utf8');
