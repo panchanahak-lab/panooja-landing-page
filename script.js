@@ -1720,6 +1720,9 @@ function setProductActiveSchema(product) {
     'description': product.seoDescription || product.desc,
     'image': imageList,
     'category': product.category,
+    // Steel grade from the sheet's "Material & Finish" (same rule as the server-rendered schema)
+    'material': /316\s*L/i.test(((product.specs || []).find(s => s.label === 'Material & Finish') || {}).value || '')
+      ? '316L Stainless Steel' : '304L Stainless Steel',
     'brand': {
       '@type': 'Brand',
       'name': 'PANOOJA'
