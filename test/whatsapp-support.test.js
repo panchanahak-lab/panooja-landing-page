@@ -37,9 +37,9 @@ test('Storefront - all active HTML pages include quick WhatsApp support link and
   for (const file of ACTIVE_HTML_PAGES) {
     const html = fs.readFileSync(file, 'utf8');
     assert.ok(html.includes('id="floatingWhatsApp"'), `${file} must include floating WhatsApp support button`);
-    assert.ok(html.includes('styles.css?v=25'), `${file} must reference styles.css?v=25`);
-    assert.ok(html.includes('cart.js?v=16'), `${file} must reference cart.js?v=16`);
-    assert.ok(html.includes('script.js?v=19'), `${file} must reference script.js?v=19`);
+    assert.ok(html.includes('styles.css?v=28'), `${file} must reference styles.css?v=28`);
+    assert.ok(html.includes('cart.js?v=18'), `${file} must reference cart.js?v=18`);
+    assert.ok(html.includes('script.js?v=21'), `${file} must reference script.js?v=21`);
   }
 
   const indexHtml = fs.readFileSync('index.html', 'utf8');
@@ -70,6 +70,115 @@ test('Storefront - preserved payment flag and legal SLA constraints remain intac
 
   const termsHtml = fs.readFileSync('terms.html', 'utf8');
   assert.ok(termsHtml.includes('3–5 working days'), 'terms.html SLA must remain 3-5 working days');
+  assert.ok(termsHtml.includes('304/316 L stainless steel'), 'terms.html general material copy must use 304/316 L');
+});
+
+test('Storefront - non-product 304L copy replaced with 304/316 L while keeping per-product steel spec support', () => {
+  const indexHtml = fs.readFileSync('index.html', 'utf8');
+  assert.ok(indexHtml.includes('304/316 L STAINLESS STEEL'), 'Hero eyebrow must reference 304/316 L');
+  assert.ok(indexHtml.includes('Skin-friendly 304/316 L steel'), 'Trust strip heading must reference 304/316 L');
+  assert.ok(indexHtml.includes('304/316 L stainless steel'), 'Site sections and FAQ must reference 304/316 L');
+  assert.ok(indexHtml.includes('id="qvHighlightSteel">304L Stainless Steel</span>'), 'Product Quick View badge preserves per-product default');
+
+  const outsideProductHtml = indexHtml.replace(/id="qvHighlightSteel"[\s\S]*?id="qvHighlightSkin"[^<]*<\/span>/, '');
+  assert.doesNotMatch(outsideProductHtml, /\b304L\b/, 'Website copy outside per-product highlights must not contain 304L');
+
+  const termsHtml = fs.readFileSync('terms.html', 'utf8');
+  assert.doesNotMatch(termsHtml, /\b304L\b/, 'terms.html must not contain 304L');
+
+  const scriptJs = fs.readFileSync('script.js', 'utf8');
+  assert.ok(scriptJs.includes('304/316 L stainless steel'), 'Homepage DEFAULT_SEO must reference 304/316 L');
+});
+
+test('Storefront - shipping delivery timelines updated to 5-7 business days across pages and JSON-LD', () => {
+  for (const file of ['index.html', 'cart.html', 'checkout.html', 'shipping.html']) {
+    const html = fs.readFileSync(file, 'utf8');
+    assert.doesNotMatch(html, /2\s*[–-]\s*5\s*business days/i, `${file} must not contain old 2-5 business days`);
+    assert.ok(html.includes('5–7 business days'), `${file} must display 5-7 business days`);
+  }
+
+  const shippingHtml = fs.readFileSync('shipping.html', 'utf8');
+  assert.doesNotMatch(shippingHtml, /2 to 4 business days|3 to 5 business days/i, 'shipping.html regional timelines must reflect 5-7 days');
+
+  const scriptJs = fs.readFileSync('script.js', 'utf8');
+  const productSeoJs = fs.readFileSync('api/product-seo.js', 'utf8');
+  for (const [label, src] of [['script.js', scriptJs], ['api/product-seo.js', productSeoJs]]) {
+    assert.match(src, /'transitTime':\s*\{\s*'@type':\s*'QuantitativeValue',\s*'minValue':\s*5,\s*'maxValue':\s*7/, `${label} transitTime schema must use 5-7 days`);
+  }
+});
+
+test('Storefront - hero section uses responsive multi-category product slider', () => {
+  const indexHtml = fs.readFileSync('index.html', 'utf8');
+  assert.ok(indexHtml.includes('id="heroHeadline"'), 'Hero must preserve #heroHeadline for H1/H2 SEO swap');
+  assert.ok(indexHtml.includes('id="heroSliderStage"'), 'Hero must render #heroSliderStage');
+  assert.ok(indexHtml.includes('id="heroSliderTrack"'), 'Hero must render #heroSliderTrack');
+  assert.ok(indexHtml.includes('id="heroSliderTabs"'), 'Hero must render category #heroSliderTabs');
+
+  const css = fs.readFileSync('styles.css', 'utf8');
+  assert.ok(css.includes('.hero-slider-stage'), 'styles.css must define .hero-slider-stage');
+  const mobileMediaMatch = css.match(/@media\s*\(max-width:\s*767px\)\s*\{[\s\S]*$/);
+  assert.ok(mobileMediaMatch[0].includes('.hero-slider-viewport'), 'Mobile CSS <= 767px must optimize hero slider viewport');
+});
+
+test('Storefront - Everstylish and Eternz UX upgrades exist cleanly without fake reviews', () => {
+  const indexHtml = fs.readFileSync('index.html', 'utf8');
+  for (const idAttr of [
+    'id="navSearchBtn"',
+    'id="navWishlistBtn"',
+    'id="mobileMenuWishlistBtn"',
+    'id="wishlistDrawer"',
+    'id="headerSearchDrawer"',
+    'id="quickDiscovery"',
+    'id="catalogSearchInput"',
+    'id="catalogSortSelect"',
+    'id="savedFilterBtn"',
+    'id="shopShippingNudge"',
+    'id="stylingGuide"',
+    'id="quickViewPromoNudge"',
+    'id="quickViewWishlistBtn"'
+  ]) {
+    assert.ok(indexHtml.includes(idAttr), `index.html must include ${idAttr}`);
+  }
+
+  for (const subPage of ['cart.html', 'checkout.html', 'contact.html', 'shipping.html', 'returns.html', 'privacy.html', 'terms.html', '404.html']) {
+    const html = fs.readFileSync(subPage, 'utf8');
+    assert.ok(html.includes('id="navWishlistLink"'), `${subPage} must include header wishlist link`);
+  }
+
+  // Must not contain duplicate HTML id attributes across index.html
+  const idMatches = Array.from(indexHtml.matchAll(/\bid="([^"]+)"/g), m => m[1]);
+  const seenIds = new Set();
+  for (const id of idMatches) {
+    assert.ok(!seenIds.has(id), `index.html must not contain duplicate id="${id}"`);
+    seenIds.add(id);
+  }
+
+  // Must not inject fake customer ratings/stars or inline event handlers
+  assert.doesNotMatch(indexHtml, /Verified Buyer|Instagram Famous|★/, 'Must not contain fabricated ratings/reviews or emoji badge spam');
+
+  const scriptJs = fs.readFileSync('script.js', 'utf8');
+  assert.ok(scriptJs.includes('panooja_wishlist'), 'script.js must persist wishlist items in localStorage');
+  assert.ok(scriptJs.includes('renderQuickDiscovery'), 'script.js must hydrate circular discovery strip');
+  assert.ok(scriptJs.includes('syncQuickViewPromoNudge'), 'script.js must surface active public coupon in Quick View');
+  assert.ok(scriptJs.includes('product-save-pill'), 'script.js must render restrained MRP % savings pill');
+
+  const css = fs.readFileSync('styles.css', 'utf8');
+  assert.ok(css.includes('.quick-discovery'), 'styles.css must define .quick-discovery');
+  assert.ok(css.includes('.styling-grid'), 'styles.css must define .styling-grid');
+  assert.ok(css.includes('.wishlist-heart-btn'), 'styles.css must define .wishlist-heart-btn');
+});
+
+test('Storefront - replacement policy requires reporting within 12 hours and removes 7-day claims', () => {
+  const forbidden7Day = /7\s*[–-]?\s*day\s+replacement|within\s+7\s+(?:calendar\s+)?days/i;
+  for (const file of [...ACTIVE_HTML_PAGES, 'cart.js', 'script.js', 'api/product-seo.js']) {
+    const content = fs.readFileSync(file, 'utf8');
+    assert.doesNotMatch(content, forbidden7Day, `${file} must not claim 7-day replacement`);
+  }
+
+  for (const file of ['index.html', 'returns.html', 'checkout.html', 'cart.js', 'script.js', 'api/product-seo.js']) {
+    const content = fs.readFileSync(file, 'utf8');
+    assert.match(content, /within 12\s*(?:<\/strong>)?\s*hours/i, `${file} must specify reporting within 12 hours`);
+  }
 });
 
 test('Create Order API - checks Apps Script JSON body ok/status when webhook returns HTTP 200', async (t) => {

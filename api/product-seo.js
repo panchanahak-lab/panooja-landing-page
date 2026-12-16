@@ -214,8 +214,8 @@ export default async function handler(req, res) {
           },
           'transitTime': {
             '@type': 'QuantitativeValue',
-            'minValue': 2,
-            'maxValue': 5,
+            'minValue': 5,
+            'maxValue': 7,
             'unitCode': 'DAY'
           }
         }
@@ -224,10 +224,10 @@ export default async function handler(req, res) {
         '@type': 'MerchantReturnPolicy',
         'applicableCountry': 'IN',
         'returnPolicyCategory': 'https://schema.org/MerchantReturnFiniteReturnWindow',
-        'merchantReturnDays': 7,
+        'merchantReturnDays': 1,
         'returnMethod': 'https://schema.org/ReturnByMail',
         'returnFees': 'https://schema.org/FreeReturn',
-        'description': '7-day replacement for damaged, defective or wrong items (uncut unboxing video required).'
+        'description': 'Damaged, defective or wrong items must be reported within 12 hours of delivery (uncut unboxing video required).'
       }
     }
   };

@@ -53,8 +53,8 @@ function syncPaymentModeUI() {
   const modalNote = document.getElementById('checkoutPaymentNote');
   if (modalNote) {
     modalNote.textContent = onlineEnabled
-      ? '🔒 100% Encrypted Checkout via Razorpay · Replacement within 7 days for damaged, defective or wrong items. An uncut unboxing video is required.'
-      : 'Online checkout via Razorpay (UPI, Cards & NetBanking) is activating shortly · Replacement within 7 days for damaged, defective or wrong items.';
+      ? '🔒 100% Encrypted Checkout via Razorpay · Damaged, defective or wrong items must be reported within 12 hours of delivery with an uncut unboxing video.'
+      : 'Online checkout via Razorpay (UPI, Cards & NetBanking) is activating shortly · Damaged, defective or wrong items must be reported within 12 hours of delivery.';
   }
 
   const pageNote = document.getElementById('pageCheckoutPaymentNote');
@@ -531,6 +531,11 @@ function fetchLiveOffers(forceRefresh = false) {
     updateCheckoutPreview();
     renderPageCheckout();
     renderLegacyCart();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('panooja:offers-updated', {
+        detail: { featuredOffer: getFeaturedPublicOffer(), publicOffers: getPublicLiveOffers() }
+      }));
+    }
     return liveOffersMap;
   })();
 
@@ -560,6 +565,11 @@ function saveCart(options = {}) {
   updateCheckoutPreview();
   renderPageCheckout();
   renderLegacyCart();
+  if (typeof window !== 'undefined') {
+    const subtotal = cart.reduce((sum, item) => sum + ((Number(item.price) || 0) * (Number(item.quantity) || 0)), 0);
+    const count = cart.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+    window.dispatchEvent(new CustomEvent('panooja:cart-updated', { detail: { subtotal, count } }));
+  }
 }
 
 function updateCartBadge() {
@@ -2038,3 +2048,8 @@ window.getFeaturedPublicOffer = getFeaturedPublicOffer;
 window.syncPaymentModeUI = syncPaymentModeUI;
 window.syncHomepagePromoSection = syncHomepagePromoSection;
 window.reconcileCartWithCatalog = reconcileCartWithCatalog;
+window.getPanoojaCartSnapshot = () => {
+  const subtotal = cart.reduce((sum, item) => sum + ((Number(item.price) || 0) * (Number(item.quantity) || 0)), 0);
+  const count = cart.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+  return { subtotal, count, freeShippingThreshold: FREE_SHIPPING_THRESHOLD };
+};
