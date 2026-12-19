@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Manage Orders &amp; Tracking — PANOOJA</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css?v=29" />
+</head>
+<body>
+  <header class="site-header admin-site-header" id="top">
+    <nav class="nav-links" aria-label="Storefront links">
+      <a href="/">Storefront</a>
+      <a href="/#shop">Catalogue</a>
+    </nav>
+
+    <a class="brand" href="/" aria-label="PANOOJA Home">
+      <img src="/panooja-logo-transparent.png" alt="PANOOJA" width="450" height="157" class="header-logo" data-fallback-src="/logo.png" />
+    </a>
+
+    <div class="header-actions">
+      <a href="/" class="nav-help-link admin-mobile-shop-link">Shop</a>
+      <a href="/shipping" class="nav-help-link admin-desktop-only-link">Shipping Policy</a>
+    </div>
+  </header>
+
+  <main class="admin-portal-main">
+    <div class="admin-portal-head">
+      <div>
+        <p class="admin-portal-eyebrow">PANOOJA STORE OWNER PORTAL</p>
+        <h1 class="admin-portal-title">Orders &amp; Courier Tracking</h1>
+        <p class="admin-portal-sub">Update order status (Packed, Shipped, In Transit), courier name, tracking number, and expected delivery date.</p>
+      </div>
+      <div id="adminHeaderControls" hidden>
+        <button type="button" class="button button-secondary" id="adminSignOutBtn">Sign Out</button>
+      </div>
+    </div>
+
+    <!-- Passcode Login / Setup View -->
+    <section id="adminAuthSection" class="admin-auth-card" hidden>
+      <h2 id="adminAuthHeading">Owner Sign In</h2>
+      <p id="adminAuthDesc" class="auth-desc">Enter your PANOOJA owner passcode to enter courier tracking numbers and update order status.</p>
+      <p id="adminAuthError" class="checkout-inline-error" role="alert" aria-live="polite"></p>
+      <form id="adminLoginForm" class="admin-auth-form" method="post" novalidate>
+        <div class="form-group">
+          <label for="adminPasscodeInput">Owner Passcode</label>
+          <input type="password" id="adminPasscodeInput" placeholder="Enter ORDER_ADMIN_SECRET passcode" required autocomplete="current-password" />
+        </div>
+        <button type="submit" class="button button-primary" id="adminLoginSubmitBtn">Unlock Orders Dashboard</button>
+      </form>
+      <div id="adminSetupHelp" class="status-modal-notice" hidden>
+        <strong>Setup Needed (1-Time Step):</strong><br />
+        Add an environment variable named <code>ORDER_ADMIN_SECRET</code> (any password you choose) in your Vercel Project Settings &rarr; Environment Variables (or your local <code>.env</code> file), then redeploy or restart the server.
+      </div>
+    </section>
+
+    <!-- Authenticated Orders Dashboard -->
+    <section id="adminDashboardSection" hidden>
+      <div id="adminStorageBanner" class="admin-storage-banner"></div>
+
+      <div class="admin-stats-grid" id="adminStatsGrid">
+        <div class="admin-stat-card">
+          <span class="admin-stat-label">Confirmed Orders</span>
+          <strong class="admin-stat-val" id="statTotalOrders">0</strong>
+        </div>
+        <div class="admin-stat-card">
+          <span class="admin-stat-label">Needs Tracking</span>
+          <strong class="admin-stat-val" id="statNeedsTracking">0</strong>
+        </div>
+        <div class="admin-stat-card">
+          <span class="admin-stat-label">Shipped / In Transit</span>
+          <strong class="admin-stat-val" id="statInTransit">0</strong>
+        </div>
+        <div class="admin-stat-card">
+          <span class="admin-stat-label">Delivered</span>
+          <strong class="admin-stat-val" id="statDelivered">0</strong>
+        </div>
+      </div>
+
+      <details class="admin-manual-details" id="manualOrderDetails">
+        <summary>+ Record an Order Manually (Auto-sets +7 Days Expected Delivery)</summary>
+        <form id="adminCreateOrderForm" method="post" novalidate>
+          <p id="adminCreateError" class="checkout-inline-error" role="alert" aria-live="polite"></p>
+          <div class="admin-manual-grid">
+            <div class="admin-order-field">
+              <label for="manualCustName">Customer Name *</label>
+              <input type="text" id="manualCustName" placeholder="e.g. Priya Sharma" required />
+            </div>
+            <div class="admin-order-field">
+              <label for="manualCustPhone">10-Digit Mobile *</label>
+              <input type="tel" id="manualCustPhone" placeholder="e.g. 9876543210" required />
+            </div>
+            <div class="admin-order-field">
+              <label for="manualCustEmail">Customer Email</label>
+              <input type="email" id="manualCustEmail" placeholder="For Google/customer login view" />
+            </div>
+            <div class="admin-order-field">
+              <label for="manualOrderId">Order ID (Optional)</label>
+              <input type="text" id="manualOrderId" placeholder="Auto-generated if blank" />
+            </div>
+            <div class="admin-order-field">
+              <label for="manualAmount">Total Paid (INR) *</label>
+              <input type="number" id="manualAmount" min="1" placeholder="e.g. 539" required />
+            </div>
+            <div class="admin-order-field">
+              <label for="manualItemsSummary">Item(s) Summary</label>
+              <input type="text" id="manualItemsSummary" placeholder="e.g. Sea Shell Pearl Pendant x 1" />
+            </div>
+            <div class="admin-order-field">
+              <label for="manualPurchaseDate">Purchase Date</label>
+              <input type="date" id="manualPurchaseDate" />
+            </div>
+            <div class="admin-order-field">
+              <label for="manualExpectedDate">Expected Delivery (Blank = +7 days)</label>
+              <input type="date" id="manualExpectedDate" />
+            </div>
+            <div class="admin-order-field">
+              <label for="manualStatus">Initial Order Status</label>
+              <select id="manualStatus">
+                <option value="Order Confirmed">Order Confirmed</option>
+                <option value="Order Packed">Order Packed</option>
+                <option value="Order Shipped">Order Shipped</option>
+                <option value="Order In Transit">Order In Transit</option>
+                <option value="Out for Delivery">Out for Delivery</option>
+                <option value="Delivered">Delivered</option>
+              </select>
+            </div>
+            <div class="admin-order-field">
+              <label for="manualCourier">Courier Name (Optional)</label>
+              <input type="text" id="manualCourier" list="panoojaCourierSuggestions" placeholder="e.g. Delhivery, DTDC" />
+            </div>
+            <div class="admin-order-field">
+              <label for="manualTrackingNum">Tracking Number (Optional)</label>
+              <input type="text" id="manualTrackingNum" placeholder="e.g. DLV123456789" />
+            </div>
+            <div class="admin-order-field">
+              <label for="manualAddress">Delivery Address</label>
+              <input type="text" id="manualAddress" placeholder="Full delivery address &amp; pincode" />
+            </div>
+          </div>
+          <div class="admin-order-actions">
+            <span id="adminCreateSuccess" class="admin-save-status-msg"></span>
+            <button type="submit" class="button button-primary">Save New Order</button>
+          </div>
+        </form>
+      </details>
+
+      <div class="admin-toolbar">
+        <input type="search" id="adminSearchInput" class="admin-toolbar-input" placeholder="Search Order ID, name, phone, email, tracking #" aria-label="Search orders" />
+        <select id="adminStatusFilter" class="admin-toolbar-select" aria-label="Filter orders by status">
+          <option value="all">All Confirmed Orders</option>
+          <option value="needs_tracking">Needs Tracking #</option>
+          <option value="Order Confirmed">Order Confirmed</option>
+          <option value="Order Packed">Order Packed</option>
+          <option value="Order Shipped">Order Shipped</option>
+          <option value="Order In Transit">Order In Transit</option>
+          <option value="Out for Delivery">Out for Delivery</option>
+          <option value="Delivered">Delivered</option>
+          <option value="Cancelled">Cancelled</option>
+        </select>
+        <button type="button" class="button button-secondary" id="adminRefreshBtn">Refresh Orders</button>
+      </div>
+
+      <p id="adminGlobalError" class="checkout-inline-error" role="alert" aria-live="polite"></p>
+      <div id="adminOrdersList" class="admin-orders-list"></div>
+    </section>
+  </main>
+
+  <datalist id="panoojaCourierSuggestions">
+    <option value="Delhivery"></option>
+    <option value="DTDC"></option>
+    <option value="BlueDart"></option>
+    <option value="The Professional Couriers"></option>
+    <option value="India Post"></option>
+    <option value="Xpressbees"></option>
+    <option value="Shadowfax"></option>
+  </datalist>
+
+  <script src="/config.js?v=3" defer></script>
+  <script src="/manage-orders.js?v=1" defer></script>
+</body>
+</html>

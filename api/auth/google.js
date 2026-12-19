@@ -3,9 +3,13 @@ import https from 'https';
 import dotenv from 'dotenv';
 import {
   applyApiCorsAndHeaders,
+  appendSetCookieHeader,
+  buildSetCookie,
   createRateLimiter,
   getClientIp,
-  sanitizePlainText
+  isHttpsRequest,
+  sanitizePlainText,
+  signToken
 } from '../_lib/security.js';
 
 dotenv.config();
@@ -42,6 +46,31 @@ export default async function handler(req, res) {
       }
     }
     body = (body && typeof body === 'object' && !Array.isArray(body)) ? body : {};
+
+    if (String(body.action || '').toLowerCase() === 'logout') {
+      const secureCookie = isHttpsRequest(req);
+      appendSetCookieHeader(
+        res,
+        buildSetCookie('panooja_client_session', '', {
+          maxAge: 0,
+          httpOnly: true,
+          sameSite: 'Lax',
+          path: '/',
+          secure: secureCookie
+        })
+      );
+      appendSetCookieHeader(
+        res,
+        buildSetCookie('panooja_lookup_session', '', {
+          maxAge: 0,
+          httpOnly: true,
+          sameSite: 'Lax',
+          path: '/',
+          secure: secureCookie
+        })
+      );
+      return res.status(200).json({ ok: true, signed_out: true });
+    }
 
     const credential = typeof body.credential === 'string' ? body.credential.trim() : '';
     const email = typeof body.email === 'string' ? body.email.trim() : '';
@@ -104,13 +133,34 @@ export default async function handler(req, res) {
           });
         }
 
+        const verifiedEmail = String(tokenInfo.data.email || '').trim().toLowerCase();
+        const sessionToken = signToken(
+          {
+            typ: 'client_session',
+            sub: String(tokenInfo.data.sub || ''),
+            email: verifiedEmail,
+            verified: true
+          },
+          60 * 60 * 24 * 7
+        );
+        appendSetCookieHeader(
+          res,
+          buildSetCookie('panooja_client_session', sessionToken, {
+            maxAge: 60 * 60 * 24 * 7,
+            httpOnly: true,
+            sameSite: 'Lax',
+            path: '/',
+            secure: isHttpsRequest(req)
+          })
+        );
+
         return res.status(200).json({
           ok: true,
           user: {
             id: tokenInfo.data.sub,
             name: tokenInfo.data.name || name || 'Client',
             givenName: tokenInfo.data.given_name || (tokenInfo.data.name ? tokenInfo.data.name.split(' ')[0] : 'Client'),
-            email: tokenInfo.data.email,
+            email: verifiedEmail,
             picture: tokenInfo.data.picture || '',
             verified: true,
             authMethod: 'google_oauth'

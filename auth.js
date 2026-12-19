@@ -127,8 +127,397 @@
   }
 
   // =============================================================
-  // USER STORAGE & SESSION MANAGEMENT
+  // USER STORAGE, ORDER RECEIPTS & SESSION MANAGEMENT
   // =============================================================
+  const ORDER_STORAGE_KEY = 'panooja_client_orders';
+  const ORDER_TOKENS_KEY = 'panooja_order_tokens';
+  const ORDER_MILESTONES = [
+    { key: 'Order Confirmed', label: 'Confirmed' },
+    { key: 'Order Packed', label: 'Packed' },
+    { key: 'Order Shipped', label: 'Shipped' },
+    { key: 'Order In Transit', label: 'In Transit' },
+    { key: 'Delivered', label: 'Delivered' }
+  ];
+
+  let activeProfileTab = 'orders';
+  let closeAuthAfterLogin = false;
+  let clientOrdersState = {
+    loading: false,
+    loaded: false,
+    error: '',
+    orders: [],
+    authorized: false,
+    verifiedSession: false
+  };
+
+  function calculateExpectedDeliveryDate(purchaseDateInput, days = 7) {
+    const parsed = purchaseDateInput ? new Date(purchaseDateInput) : new Date();
+    const safeDate = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+    const istNow = new Date(safeDate.getTime() + 5.5 * 60 * 60 * 1000);
+    const utcMidday = Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate(), 6, 30, 0);
+    const etaDate = new Date(utcMidday + Number(days || 7) * 86400000);
+    const isoDate = etaDate.toISOString().slice(0, 10);
+    return {
+      isoDate,
+      displayDate: formatDeliveryDisplayDate(isoDate)
+    };
+  }
+
+  function formatDeliveryDisplayDate(isoDateOrTimestamp) {
+    if (!isoDateOrTimestamp) return '';
+    const str = String(isoDateOrTimestamp).trim();
+    const dt = /^\d{4}-\d{2}-\d{2}$/.test(str) ? new Date(`${str}T12:00:00+05:30`) : new Date(str);
+    if (Number.isNaN(dt.getTime())) return str;
+    return new Intl.DateTimeFormat('en-IN', {
+      weekday: 'short',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'Asia/Kolkata'
+    }).format(dt);
+  }
+
+  function formatOrderPurchaseDate(isoTimestamp) {
+    if (!isoTimestamp) return '';
+    const dt = new Date(isoTimestamp);
+    if (Number.isNaN(dt.getTime())) return '';
+    return new Intl.DateTimeFormat('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'Asia/Kolkata'
+    }).format(dt);
+  }
+
+  function resolveMilestoneIndex(fulfillmentStatus) {
+    const s = String(fulfillmentStatus || '').trim().toLowerCase();
+    if (s === 'cancelled') return -1;
+    if (s === 'delivered') return 4;
+    if (s === 'out for delivery' || s === 'order in transit') return 3;
+    if (s === 'order shipped') return 2;
+    if (s === 'order packed') return 1;
+    return 0;
+  }
+
+  function buildOrderProgressHtml(fulfillmentStatus) {
+    const activeIdx = resolveMilestoneIndex(fulfillmentStatus);
+    if (activeIdx === -1) {
+      return '<div class="order-cancelled-banner">Order Cancelled</div>';
+    }
+    const stepsHtml = ORDER_MILESTONES.map((step, idx) => {
+      const stateClass = idx < activeIdx ? 'is-done' : (idx === activeIdx ? 'is-current' : '');
+      return `
+        <div class="order-step ${stateClass}">
+          <span class="order-step-dot" aria-hidden="true"></span>
+          <span class="order-step-label">${escapeHtml(step.label)}</span>
+        </div>
+      `;
+    }).join('');
+    return `<div class="order-stepper" aria-label="Order delivery progress">${stepsHtml}</div>`;
+  }
+
+  function getStatusPillClass(fulfillmentStatus) {
+    const s = String(fulfillmentStatus || '').trim().toLowerCase();
+    if (s === 'delivered') return 'is-delivered';
+    if (s === 'cancelled') return 'is-cancelled';
+    if (s === 'order shipped' || s === 'order in transit' || s === 'out for delivery') return 'is-shipped';
+    if (s === 'order packed') return 'is-packed';
+    return 'is-confirmed';
+  }
+
+  function getStoredOrderTokens() {
+    try {
+      const raw = localStorage.getItem(ORDER_TOKENS_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter(t => typeof t === 'string' && t) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function getLocalCachedOrders() {
+    try {
+      const raw = localStorage.getItem(ORDER_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function recordOrderReceipt(orderRecord, orderToken = '') {
+    if (!orderRecord || typeof orderRecord !== 'object') return;
+    try {
+      if (orderToken && typeof orderToken === 'string') {
+        const prevTokens = getStoredOrderTokens();
+        const nextTokens = [orderToken, ...prevTokens].slice(0, 25);
+        localStorage.setItem(ORDER_TOKENS_KEY, JSON.stringify(Array.from(new Set(nextTokens))));
+      }
+      const orderId = String(orderRecord.order_id || '');
+      if (orderId) {
+        const prevOrders = getLocalCachedOrders().filter(o => o && o.order_id !== orderId);
+        localStorage.setItem(ORDER_STORAGE_KEY, JSON.stringify([orderRecord, ...prevOrders].slice(0, 25)));
+      }
+    } catch (e) {
+      console.warn('Unable to cache order receipt locally:', e);
+    }
+  }
+
+  function mergeCustomerOrders(serverOrders, localOrders, activeUser) {
+    const merged = new Map();
+    for (const ord of Array.isArray(serverOrders) ? serverOrders : []) {
+      if (ord && ord.order_id) merged.set(ord.order_id, ord);
+    }
+    const activeEmail = activeUser && activeUser.email ? String(activeUser.email).trim().toLowerCase() : '';
+    const activePhone = activeUser && activeUser.phone ? normalizePhoneDigits(activeUser.phone) : '';
+    for (const localOrd of Array.isArray(localOrders) ? localOrders : []) {
+      if (!localOrd || !localOrd.order_id || merged.has(localOrd.order_id)) continue;
+      const ordEmail = localOrd.customer && localOrd.customer.email ? String(localOrd.customer.email).trim().toLowerCase() : '';
+      const ordPhone = localOrd.customer && localOrd.customer.phone ? normalizePhoneDigits(localOrd.customer.phone) : '';
+      if (
+        (activeEmail && ordEmail && ordEmail === activeEmail) ||
+        (activePhone && ordPhone && ordPhone === activePhone) ||
+        (!ordEmail && !ordPhone)
+      ) {
+        merged.set(localOrd.order_id, localOrd);
+      }
+    }
+    return Array.from(merged.values()).sort((a, b) => {
+      const tsA = Date.parse(a.purchased_at || a.created_at || 0) || 0;
+      const tsB = Date.parse(b.purchased_at || b.created_at || 0) || 0;
+      return tsB - tsA;
+    });
+  }
+
+  async function fetchCustomerOrders(lookupParams = null) {
+    if (!currentUser && !lookupParams) return;
+    clientOrdersState.loading = true;
+    clientOrdersState.error = '';
+    renderOrdersListIntoDom();
+
+    try {
+      const payload = {
+        order_tokens: getStoredOrderTokens()
+      };
+      if (lookupParams) {
+        if (lookupParams.email) payload.email = lookupParams.email;
+        if (lookupParams.phone) payload.phone = lookupParams.phone;
+        if (lookupParams.order_id) payload.order_id = lookupParams.order_id;
+      } else if (currentUser) {
+        if (currentUser.email) payload.email = currentUser.email;
+        if (currentUser.phone) payload.phone = currentUser.phone;
+      }
+
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || !data.ok) {
+        clientOrdersState.loading = false;
+        clientOrdersState.loaded = true;
+        clientOrdersState.error = data.error || 'Could not load orders from server.';
+        clientOrdersState.orders = mergeCustomerOrders([], getLocalCachedOrders(), currentUser);
+        renderOrdersListIntoDom();
+        return;
+      }
+
+      clientOrdersState.loading = false;
+      clientOrdersState.loaded = true;
+      clientOrdersState.error = '';
+      clientOrdersState.authorized = Boolean(data.authorized);
+      clientOrdersState.verifiedSession = Boolean(data.verified_session);
+      clientOrdersState.orders = mergeCustomerOrders(data.orders || [], getLocalCachedOrders(), currentUser);
+      renderOrdersListIntoDom();
+    } catch (err) {
+      clientOrdersState.loading = false;
+      clientOrdersState.loaded = true;
+      clientOrdersState.error = 'Unable to connect right now. Showing any orders saved on this device.';
+      clientOrdersState.orders = mergeCustomerOrders([], getLocalCachedOrders(), currentUser);
+      renderOrdersListIntoDom();
+    }
+  }
+
+  function renderOrderCardHtml(order) {
+    const purchasedAt = order.purchased_at || order.created_at || '';
+    const purchaseLabel = formatOrderPurchaseDate(purchasedAt) || 'Recent';
+    const autoEta = calculateExpectedDeliveryDate(purchasedAt, 7);
+    const etaLabel = order.expected_delivery_label || formatDeliveryDisplayDate(order.expected_delivery_date) || autoEta.displayDate;
+    const status = order.fulfillment_status || 'Order Confirmed';
+    const statusClass = getStatusPillClass(status);
+    const trackingNumber = String(order.tracking_number || '').trim();
+    const courierName = String(order.courier_name || '').trim();
+    const itemsText = Array.isArray(order.items) && order.items.length > 0
+      ? order.items.map(i => (i.sku === 'MANUAL' && Number(i.quantity || 1) === 1) ? escapeHtml(i.name) : `${escapeHtml(i.name)} × ${Number(i.quantity || 1)}`).join(', ')
+      : 'PANOOJA Jewellery';
+    const amountPaid = Number(order.amount_rupees || 0);
+    const custAddress = order.customer && order.customer.address ? String(order.customer.address) : '';
+    const waNumber = (window.PANOOJA_CONFIG && window.PANOOJA_CONFIG.WHATSAPP_NUMBER) || '917984528870';
+    const waHelpUrl = `https://wa.me/${encodeURIComponent(waNumber)}?text=${encodeURIComponent(`Hi PANOOJA! I need an update on Order ${order.order_id}.`)}`;
+
+    return `
+      <article class="client-order-card">
+        <div class="client-order-top">
+          <div>
+            <span class="client-order-id">Order ${escapeHtml(order.order_id)}</span>
+            <span class="client-order-date">Ordered ${escapeHtml(purchaseLabel)} · ₹${amountPaid.toLocaleString('en-IN')}</span>
+          </div>
+          <span class="order-status-pill ${statusClass}">${escapeHtml(status)}</span>
+        </div>
+
+        ${buildOrderProgressHtml(status)}
+
+        <div class="client-order-tracking-grid">
+          <div class="client-tracking-cell is-eta">
+            <span class="client-tracking-label">Expected Delivery</span>
+            <strong class="client-tracking-value">${escapeHtml(etaLabel)}</strong>
+          </div>
+          <div class="client-tracking-cell">
+            <span class="client-tracking-label">Courier Name</span>
+            <strong class="client-tracking-value">${courierName ? escapeHtml(courierName) : '<span class="is-pending-text">Awaiting courier</span>'}</strong>
+          </div>
+          <div class="client-tracking-cell is-full">
+            <span class="client-tracking-label">Tracking Number</span>
+            <div class="client-tracking-num-row">
+              ${trackingNumber
+                ? `<code class="client-tracking-code">${escapeHtml(trackingNumber)}</code><button type="button" class="btn-copy-tracking js-copy-tracking" data-tracking="${escapeHtml(trackingNumber)}">Copy</button>`
+                : '<span class="is-pending-text">Will update once dispatched &amp; shared on WhatsApp</span>'}
+            </div>
+          </div>
+        </div>
+
+        ${order.tracking_note ? `<p class="client-order-note">${escapeHtml(order.tracking_note)}</p>` : ''}
+
+        <div class="client-order-meta">
+          <div class="client-order-items"><strong>Items:</strong> ${itemsText}</div>
+          ${custAddress ? `<div class="client-order-addr"><strong>Ship to:</strong> ${escapeHtml(custAddress)}</div>` : ''}
+        </div>
+
+        <div class="client-order-footer">
+          <a href="${waHelpUrl}" target="_blank" rel="noopener noreferrer" class="client-order-wa-link">Ask about this order on WhatsApp →</a>
+        </div>
+      </article>
+    `;
+  }
+
+  function renderOrdersListIntoDom() {
+    const container = document.getElementById('clientOrdersContainer');
+    const countBadge = document.getElementById('ordersTabCount');
+    if (countBadge) {
+      countBadge.textContent = clientOrdersState.orders.length > 0 ? `(${clientOrdersState.orders.length})` : '';
+    }
+    if (!container) return;
+
+    if (clientOrdersState.loading) {
+      container.innerHTML = '<div class="client-orders-empty">Loading your orders and tracking status...</div>';
+      return;
+    }
+
+    const showLookupForm = !clientOrdersState.verifiedSession && !normalizePhoneDigits(currentUser && currentUser.phone);
+    const lookupHtml = `
+      <form id="clientOrderLookupForm" class="client-order-lookup-form" method="post" novalidate>
+        <p class="client-lookup-hint">
+          ${clientOrdersState.verifiedSession
+            ? 'Missing a past guest order placed with a different email? Find it using your Order ID &amp; 10-digit mobile number.'
+            : 'Enter the 10-digit mobile number used at checkout to sync your server orders &amp; live courier tracking.'}
+        </p>
+        <div class="profile-row-2">
+          <div class="form-group">
+            <label for="lookupOrderPhone">Mobile Number *</label>
+            <input type="tel" id="lookupOrderPhone" placeholder="10-digit number" value="${escapeHtml(currentUser ? (currentUser.phone || '') : '')}" autocomplete="tel" />
+          </div>
+          <div class="form-group">
+            <label for="lookupOrderId">Order ID (Optional)</label>
+            <input type="text" id="lookupOrderId" placeholder="e.g. order_..." />
+          </div>
+        </div>
+        <button type="submit" class="button button-secondary client-lookup-submit">Find &amp; Refresh Orders</button>
+      </form>
+    `;
+
+    let ordersHtml = '';
+    if (clientOrdersState.orders.length > 0) {
+      ordersHtml = `<div class="client-orders-list">${clientOrdersState.orders.map(renderOrderCardHtml).join('')}</div>`;
+    } else {
+      ordersHtml = `
+        <div class="client-orders-empty">
+          <strong>No confirmed orders found for this account yet.</strong>
+          <span>Once you place an order, its 7-day estimated delivery date, status updates (Packed, Shipped, In Transit), courier name, and tracking number will appear right here.</span>
+        </div>
+      `;
+    }
+
+    const errBanner = clientOrdersState.error
+      ? `<p class="client-orders-note-err" role="status">${escapeHtml(clientOrdersState.error)}</p>`
+      : '';
+
+    const lookupSection = showLookupForm
+      ? lookupHtml
+      : `<details class="client-order-lookup-details"><summary>Find another order by Order ID &amp; Phone</summary>${lookupHtml}</details>`;
+
+    container.innerHTML = `
+      <div class="client-orders-toolbar">
+        <span class="client-orders-heading">Order History &amp; Live Tracking</span>
+        <button type="button" class="btn-text-link" id="refreshClientOrdersBtn">Refresh</button>
+      </div>
+      ${errBanner}
+      ${ordersHtml}
+      ${lookupSection}
+    `;
+
+    const refreshBtn = document.getElementById('refreshClientOrdersBtn');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', () => fetchCustomerOrders());
+    }
+
+    const lookupForm = document.getElementById('clientOrderLookupForm');
+    if (lookupForm) {
+      lookupForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        setAuthInlineMessage('');
+        const phoneVal = (document.getElementById('lookupOrderPhone') || {}).value || '';
+        const orderIdVal = (document.getElementById('lookupOrderId') || {}).value || '';
+        const cleanPhone = normalizePhoneDigits(phoneVal);
+        if (!cleanPhone) {
+          setAuthInlineMessage('Please enter a valid 10-digit Indian mobile number to load your orders.', 'error');
+          return;
+        }
+        if (currentUser && !currentUser.phone) {
+          currentUser = { ...currentUser, phone: cleanPhone };
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(currentUser));
+          } catch (err) {}
+          syncCheckoutAutoFill();
+        }
+        fetchCustomerOrders({
+          email: currentUser ? currentUser.email : '',
+          phone: cleanPhone,
+          order_id: String(orderIdVal || '').trim()
+        });
+      });
+    }
+
+    container.querySelectorAll('.js-copy-tracking').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const trackingVal = btn.getAttribute('data-tracking') || '';
+        if (!trackingVal) return;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(trackingVal);
+            btn.textContent = 'Copied!';
+            setTimeout(() => { btn.textContent = 'Copy'; }, 1800);
+          }
+        } catch (err) {
+          showAuthToast(`Tracking number: ${trackingVal}`);
+        }
+      });
+    });
+  }
+
   function getStoredUser() {
     try {
       const data = localStorage.getItem(STORAGE_KEY);
@@ -283,7 +672,16 @@
         setAuthInlineMessage('Could not save your session to browser storage (private browsing or storage full). Your profile is active for this session only.', 'error');
         return;
       }
-      closeAuthModal();
+      activeProfileTab = 'orders';
+      if (closeAuthAfterLogin) {
+        closeAuthAfterLogin = false;
+        closeAuthModal();
+      } else {
+        const modal = document.getElementById('authModal');
+        if (modal && modal.classList.contains('open')) {
+          renderModalContent();
+        }
+      }
       showAuthToast(`Welcome back, ${verifiedUser.givenName}! Verified with Google.`);
     } catch (err) {
       console.error('Server Google auth error:', err);
@@ -292,12 +690,21 @@
   }
 
   // Direct Email / Guest Profile for local device convenience
-  function handleDirectGmailLogin(email, name = '') {
+  function handleDirectGmailLogin(email, name = '', phone = '') {
     email = (email || '').trim().toLowerCase();
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       setAuthInlineMessage('Please enter a valid email address.', 'error');
       const emailInput = document.getElementById('directGmailInput');
       if (emailInput) emailInput.focus();
+      return false;
+    }
+
+    const rawPhone = String(phone || '').trim();
+    const cleanPhone = rawPhone ? normalizePhoneDigits(rawPhone) : '';
+    if (rawPhone && (!cleanPhone || !/^[6-9]\d{9}$/.test(cleanPhone))) {
+      setAuthInlineMessage('Please enter a valid 10-digit Indian mobile number (or leave blank).', 'error');
+      const phoneInput = document.getElementById('directPhoneInput');
+      if (phoneInput) phoneInput.focus();
       return false;
     }
 
@@ -316,7 +723,7 @@
       verified: false, // NOT a verified Google account
       authMethod: 'guest_device_profile',
       signedInAt: new Date().toISOString(),
-      phone: currentUser ? (currentUser.phone || '') : '',
+      phone: cleanPhone || (currentUser ? (currentUser.phone || '') : ''),
       street: currentUser ? (currentUser.street || '') : '',
       city: currentUser ? (currentUser.city || '') : '',
       state: currentUser ? (currentUser.state || '') : '',
@@ -329,7 +736,16 @@
       setAuthInlineMessage('Unable to save guest details to browser storage. Please check storage permissions or private browsing mode.', 'error');
       return false;
     }
-    closeAuthModal();
+    activeProfileTab = 'orders';
+    if (closeAuthAfterLogin) {
+      closeAuthAfterLogin = false;
+      closeAuthModal();
+    } else {
+      const modal = document.getElementById('authModal');
+      if (modal && modal.classList.contains('open')) {
+        renderModalContent();
+      }
+    }
     showAuthToast(`Saved guest details for ${guestUser.name} on this device`);
     return true;
   }
@@ -338,6 +754,20 @@
   function handleSignOut(options = {}) {
     const closeAfter = options.closeModal !== false;
     const showToast = options.showToast !== false;
+    clientOrdersState = {
+      loading: false,
+      loaded: false,
+      error: '',
+      orders: [],
+      authorized: false,
+      verifiedSession: false
+    };
+    closeAuthAfterLogin = false;
+    fetch('/api/auth/google', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'logout' })
+    }).catch(() => {});
     saveUser(null);
     if (typeof window.google !== 'undefined' && window.google.accounts && window.google.accounts.id) {
       try {
@@ -407,6 +837,9 @@
     }
 
     showAuthToast('Shipping preferences saved to your account!');
+    if (cleanPhone) {
+      fetchCustomerOrders({ email: currentUser.email, phone: cleanPhone });
+    }
     return true;
   }
 
@@ -485,7 +918,11 @@
 
   function renderModalContent() {
     const modalBody = document.getElementById('authModalDynamicContent');
+    const authModalEl = document.getElementById('authModal');
     if (!modalBody) return;
+    if (authModalEl) {
+      authModalEl.classList.toggle('is-wide', Boolean(currentUser));
+    }
 
     if (currentUser) {
       // Profile View (all dynamic fields HTML-escaped; no inline styles or inline onsubmit attributes)
@@ -505,6 +942,8 @@
         : `<div class="profile-avatar-circle">${safeInitial}</div>`;
 
       const stateOptionsHtml = INDIAN_STATES.map(s => `<option value="${escapeHtml(s)}"></option>`).join('');
+      const isOrdersTab = activeProfileTab !== 'profile';
+      const orderCountText = clientOrdersState.orders.length > 0 ? `(${clientOrdersState.orders.length})` : '';
 
       modalBody.innerHTML = `
         <div class="client-profile-card">
@@ -519,13 +958,28 @@
               </p>
               <div class="profile-badge">
                 <span class="badge-dot ${currentUser.verified ? 'is-verified' : 'is-guest'}"></span>
-                <span>${currentUser.verified ? 'VERIFIED GOOGLE ACCOUNT' : 'UNVERIFIED GUEST PROFILE (THIS DEVICE ONLY)'}</span>
+                <span>${currentUser.verified ? 'VERIFIED GOOGLE ACCOUNT' : 'GUEST PROFILE (THIS DEVICE)'}</span>
               </div>
             </div>
           </div>
 
+          <!-- Client Portal Tabs -->
+          <div class="auth-profile-tabs" role="tablist" aria-label="Account sections">
+            <button type="button" role="tab" id="profileTabOrders" class="auth-profile-tab ${isOrdersTab ? 'active' : ''}" aria-selected="${isOrdersTab ? 'true' : 'false'}">
+              My Orders <span id="ordersTabCount">${orderCountText}</span>
+            </button>
+            <button type="button" role="tab" id="profileTabDetails" class="auth-profile-tab ${!isOrdersTab ? 'active' : ''}" aria-selected="${!isOrdersTab ? 'true' : 'false'}">
+              Delivery Profile
+            </button>
+          </div>
+
+          <!-- My Orders & Tracking Panel -->
+          <div id="profileOrdersPanel" class="profile-orders-section ${isOrdersTab ? '' : 'is-hidden'}" ${isOrdersTab ? '' : 'hidden'}>
+            <div id="clientOrdersContainer"></div>
+          </div>
+
           <!-- Saved Shipping Preferences -->
-          <div class="profile-shipping-section">
+          <div id="profileDetailsPanel" class="profile-shipping-section ${!isOrdersTab ? '' : 'is-hidden'}" ${!isOrdersTab ? '' : 'hidden'}>
             <h5 class="profile-section-title">Saved Delivery Details (This Device)</h5>
             <form id="saveProfileShippingForm" class="profile-shipping-form" method="post" novalidate>
               <div class="profile-row-2">
@@ -571,6 +1025,44 @@
         </div>
       `;
 
+      renderOrdersListIntoDom();
+      const modalEl = document.getElementById('authModal');
+      if (isOrdersTab && modalEl && modalEl.classList.contains('open') && !clientOrdersState.loading) {
+        fetchCustomerOrders();
+      }
+
+      const ordersTabBtn = document.getElementById('profileTabOrders');
+      const detailsTabBtn = document.getElementById('profileTabDetails');
+      const ordersPanel = document.getElementById('profileOrdersPanel');
+      const detailsPanel = document.getElementById('profileDetailsPanel');
+
+      const switchTab = (tabName) => {
+        activeProfileTab = tabName;
+        const showOrders = tabName === 'orders';
+        if (ordersTabBtn) {
+          ordersTabBtn.classList.toggle('active', showOrders);
+          ordersTabBtn.setAttribute('aria-selected', showOrders ? 'true' : 'false');
+        }
+        if (detailsTabBtn) {
+          detailsTabBtn.classList.toggle('active', !showOrders);
+          detailsTabBtn.setAttribute('aria-selected', !showOrders ? 'true' : 'false');
+        }
+        if (ordersPanel) {
+          ordersPanel.hidden = !showOrders;
+          ordersPanel.classList.toggle('is-hidden', !showOrders);
+        }
+        if (detailsPanel) {
+          detailsPanel.hidden = showOrders;
+          detailsPanel.classList.toggle('is-hidden', showOrders);
+        }
+        if (showOrders && !clientOrdersState.loaded && !clientOrdersState.loading) {
+          fetchCustomerOrders();
+        }
+      };
+
+      if (ordersTabBtn) ordersTabBtn.addEventListener('click', () => switchTab('orders'));
+      if (detailsTabBtn) detailsTabBtn.addEventListener('click', () => switchTab('profile'));
+
       // Event listeners for profile view
       const saveForm = document.getElementById('saveProfileShippingForm');
       if (saveForm) {
@@ -610,9 +1102,9 @@
           <p id="authInlineMessage" class="checkout-inline-error auth-inline-error" role="alert" aria-live="polite"></p>
           <div class="auth-intro">
             <p class="auth-eyebrow">PANOOJA CLIENT ACCESS</p>
-            <h3 class="auth-title">Sign in for Faster Checkout</h3>
+            <h3 class="auth-title">Sign In for Orders &amp; Fast Checkout</h3>
             <p class="auth-desc">
-              Use your Google account for verified 1-click checkout autofill.
+              View order status, courier tracking numbers, expected delivery dates, and saved checkout details.
             </p>
           </div>
 
@@ -641,26 +1133,38 @@
               </div>
             </div>
 
-            <div class="form-group">
-              <label for="directNameInput">Your Name (Optional)</label>
-              <input 
-                type="text" 
-                id="directNameInput" 
-                placeholder="e.g. Priya Sharma" 
-                autocomplete="name"
-              />
+            <div class="profile-row-2">
+              <div class="form-group">
+                <label for="directNameInput">Your Name (Optional)</label>
+                <input 
+                  type="text" 
+                  id="directNameInput" 
+                  placeholder="e.g. Priya Sharma" 
+                  autocomplete="name"
+                />
+              </div>
+              <div class="form-group">
+                <label for="directPhoneInput">Mobile (For Orders)</label>
+                <input 
+                  type="tel" 
+                  id="directPhoneInput" 
+                  placeholder="10-digit optional" 
+                  autocomplete="tel"
+                />
+              </div>
             </div>
 
             <button type="submit" class="button button-primary auth-submit-btn">
-              Save Guest Profile for Checkout
+              Continue &amp; View Orders
             </button>
             <p class="auth-helper-note">Device convenience autofill only — not verified Google authentication.</p>
           </form>
 
           <!-- Concise Benefits -->
           <div class="auth-perks-list">
+            <div class="perk-tag">Live Order Tracking</div>
+            <div class="perk-tag">7-Day Delivery Estimates</div>
             <div class="perk-tag">1-Click Checkout Autofill</div>
-            <div class="perk-tag">Saved Device Address</div>
           </div>
         </div>
       `;
@@ -674,7 +1178,8 @@
           e.preventDefault();
           const email = document.getElementById('directGmailInput').value;
           const name = document.getElementById('directNameInput').value;
-          handleDirectGmailLogin(email, name);
+          const phone = (document.getElementById('directPhoneInput') || {}).value || '';
+          handleDirectGmailLogin(email, name, phone);
         });
         directForm.addEventListener('input', () => setAuthInlineMessage(''));
       }
@@ -735,7 +1240,7 @@
       `;
       const link = document.getElementById(btnId);
       if (link) {
-        link.addEventListener('click', () => openAuthModal(link));
+        link.addEventListener('click', () => openAuthModal(link, { closeAfterLogin: true }));
       }
     }
   }
@@ -775,7 +1280,8 @@
   }
 
   // Modal open / close wired into global PanoojaDialog
-  function openAuthModal(triggerEl = null) {
+  function openAuthModal(triggerEl = null, options = {}) {
+    closeAuthAfterLogin = Boolean(options && options.closeAfterLogin);
     const modal = document.getElementById('authModal');
     const backdrop = document.getElementById('authModalBackdrop');
     if (modal && backdrop) {
@@ -789,6 +1295,11 @@
         document.body.style.overflow = 'hidden';
       }
     }
+  }
+
+  function openOrdersModal(triggerEl = null) {
+    activeProfileTab = 'orders';
+    openAuthModal(triggerEl || document.getElementById('navAccountBtn'), { closeAfterLogin: false });
   }
 
   function closeAuthModal(options = {}) {
@@ -848,6 +1359,27 @@
       }
     });
 
+    const footerTrackBtn = document.getElementById('footerTrackOrderBtn');
+    if (footerTrackBtn) {
+      footerTrackBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        openOrdersModal(footerTrackBtn);
+      });
+    }
+
+    const mobileOrdersBtn = document.getElementById('mobileMenuOrdersBtn');
+    if (mobileOrdersBtn) {
+      mobileOrdersBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (typeof window.closeMobileMenu === 'function') {
+          window.closeMobileMenu(false);
+        } else {
+          document.body.classList.remove('menu-open');
+        }
+        openOrdersModal(navAccountBtn || mobileOrdersBtn);
+      });
+    }
+
     // Initial render
     updateUI();
   });
@@ -856,11 +1388,17 @@
   window.panoojaAuth = {
     getUser: () => currentUser,
     openModal: openAuthModal,
+    openOrdersModal,
     closeModal: closeAuthModal,
     signOut: handleSignOut,
     loginWithGmail: handleDirectGmailLogin,
     saveDetails: saveClientShippingDetails,
-    syncAutoFill: syncCheckoutAutoFill
+    syncAutoFill: syncCheckoutAutoFill,
+    recordOrderReceipt,
+    refreshOrders: fetchCustomerOrders,
+    calculateExpectedDeliveryDate,
+    formatDeliveryDisplayDate,
+    buildOrderProgressHtml
   };
 
 })();

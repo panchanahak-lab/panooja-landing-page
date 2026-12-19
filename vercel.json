@@ -8,6 +8,24 @@
   },
   "rewrites": [
     {
+      "source": "/manage-orders",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/manage-orders.html",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
       "source": "/sitemap.xml",
       "destination": "/api/sitemap"
     },

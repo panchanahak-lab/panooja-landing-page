@@ -2,7 +2,54 @@
 import crypto from 'crypto';
 import Razorpay from 'razorpay';
 import dotenv from 'dotenv';
-import { findOrder, updateOrderStatus } from './_lib/order-store.js';
+import { findOrder, saveOrder, updateOrderStatus } from './_lib/order-store.js';
+import {
+  DELIVERY_ETA_DAYS,
+  calculateExpectedDeliveryDate,
+  ensureConfirmedOrderDefaults,
+  forwardOrderEventToWebhook
+} from './_lib/order-tracking.js';
+import {
+  appendSetCookieHeader,
+  buildSetCookie,
+  isHttpsRequest,
+  parseCookies,
+  signToken,
+  verifyToken
+} from './_lib/security.js';
+
+const ORDER_TOKENS_COOKIE = 'panooja_order_tokens';
+
+function attachOrderAccessTokenCookie(req, res, orderId) {
+  const token = signToken({ typ: 'order_access', oid: orderId }, 60 * 60 * 24 * 60);
+  const cookies = parseCookies(req);
+  let existingTokens = [];
+  if (cookies[ORDER_TOKENS_COOKIE]) {
+    try {
+      const parsed = JSON.parse(cookies[ORDER_TOKENS_COOKIE]);
+      if (Array.isArray(parsed)) {
+        existingTokens = parsed.filter(tok => {
+          const decoded = verifyToken(tok);
+          return decoded && decoded.typ === 'order_access' && String(decoded.oid) !== String(orderId);
+        });
+      }
+    } catch (e) {
+      existingTokens = [];
+    }
+  }
+  const nextTokens = [token, ...existingTokens].slice(0, 20);
+  appendSetCookieHeader(
+    res,
+    buildSetCookie(ORDER_TOKENS_COOKIE, JSON.stringify(nextTokens), {
+      maxAge: 60 * 60 * 24 * 60,
+      httpOnly: true,
+      sameSite: 'Lax',
+      path: '/',
+      secure: isHttpsRequest(req)
+    })
+  );
+  return token;
+}
 import {
   applyApiCorsAndHeaders,
   createRateLimiter,
@@ -121,23 +168,37 @@ export default async function handler(req, res) {
           error: 'Order is already verified with a different payment reference.'
         });
       }
+      const confirmedOrder = ensureConfirmedOrderDefaults(razorpay_order_id);
+      const fallbackEta = calculateExpectedDeliveryDate(existingOrder.verified_at || existingOrder.created_at, DELIVERY_ETA_DAYS);
+      const orderToken = attachOrderAccessTokenCookie(req, res, razorpay_order_id);
       return res.status(200).json({
         ok: true,
         message: 'Payment already verified.',
         payment_id: existingOrder.razorpay_payment_id || razorpay_payment_id,
         order_id: razorpay_order_id,
         order_status: 'Payment Verified',
-        receipt: existingOrder.receipt || null
+        fulfillment_status: confirmedOrder ? confirmedOrder.fulfillment_status : 'Order Confirmed',
+        purchased_at: confirmedOrder ? confirmedOrder.purchased_at : (existingOrder.verified_at || new Date().toISOString()),
+        expected_delivery_date: confirmedOrder ? confirmedOrder.expected_delivery_date : fallbackEta.isoDate,
+        expected_delivery_label: confirmedOrder ? confirmedOrder.expected_delivery_label : fallbackEta.displayDate,
+        tracking_number: confirmedOrder ? confirmedOrder.tracking_number : '',
+        courier_name: confirmedOrder ? confirmedOrder.courier_name : '',
+        tracking_history: confirmedOrder ? confirmedOrder.tracking_history : [],
+        receipt: existingOrder.receipt || null,
+        order: confirmedOrder,
+        order_token: orderToken
       });
     }
 
     // Reconcile directly with Razorpay Orders & Payments API when key_id is configured
+    let fetchedRzpOrder = null;
     if (key_id) {
       const razorpay = new Razorpay({ key_id, key_secret });
       const [payment, rzpOrder] = await Promise.all([
         razorpay.payments.fetch(razorpay_payment_id),
         razorpay.orders.fetch(razorpay_order_id)
       ]);
+      fetchedRzpOrder = rzpOrder;
 
       const paymentStatus = String((payment && payment.status) || '').toLowerCase();
       if (
@@ -158,10 +219,43 @@ export default async function handler(req, res) {
       }
     }
 
+    // Hydrate order record on cold serverless containers using verified Razorpay order notes
+    if (!findOrder(razorpay_order_id) && fetchedRzpOrder) {
+      const notes = (fetchedRzpOrder.notes && typeof fetchedRzpOrder.notes === 'object') ? fetchedRzpOrder.notes : {};
+      const amountPaise = Number(fetchedRzpOrder.amount || 0);
+      saveOrder({
+        order_id: razorpay_order_id,
+        receipt: fetchedRzpOrder.receipt || razorpay_order_id,
+        amount: amountPaise,
+        amount_paise: amountPaise,
+        grand_total_rupees: Math.round(amountPaise / 100),
+        currency: fetchedRzpOrder.currency || 'INR',
+        status: 'Payment Initiated',
+        source: 'online_razorpay',
+        promo_code: notes.promo_code || '',
+        customer: {
+          name: notes.customer_name || '',
+          phone: notes.customer_phone || '',
+          email: String(notes.customer_email || '').toLowerCase(),
+          address: notes.delivery_address || ''
+        }
+      });
+    }
+
     // Update local persistent order record (without storing raw signature secret string)
     const updatedOrder = updateOrderStatus(razorpay_order_id, 'Payment Verified', {
       payment_id: razorpay_payment_id
     });
+    const confirmedOrder = ensureConfirmedOrderDefaults(razorpay_order_id);
+    const purchasedAt = confirmedOrder
+      ? confirmedOrder.purchased_at
+      : ((updatedOrder && updatedOrder.verified_at) || new Date().toISOString());
+    const fallbackEta = calculateExpectedDeliveryDate(purchasedAt, DELIVERY_ETA_DAYS);
+    const orderToken = attachOrderAccessTokenCookie(req, res, razorpay_order_id);
+
+    if (confirmedOrder) {
+      await forwardOrderEventToWebhook('order_confirmed', confirmedOrder);
+    }
 
     return res.status(200).json({
       ok: true,
@@ -169,7 +263,16 @@ export default async function handler(req, res) {
       payment_id: razorpay_payment_id,
       order_id: razorpay_order_id,
       order_status: 'Payment Verified',
-      receipt: updatedOrder ? updatedOrder.receipt : null
+      fulfillment_status: confirmedOrder ? confirmedOrder.fulfillment_status : 'Order Confirmed',
+      purchased_at: purchasedAt,
+      expected_delivery_date: confirmedOrder ? confirmedOrder.expected_delivery_date : fallbackEta.isoDate,
+      expected_delivery_label: confirmedOrder ? confirmedOrder.expected_delivery_label : fallbackEta.displayDate,
+      tracking_number: confirmedOrder ? confirmedOrder.tracking_number : '',
+      courier_name: confirmedOrder ? confirmedOrder.courier_name : '',
+      tracking_history: confirmedOrder ? confirmedOrder.tracking_history : [],
+      receipt: confirmedOrder ? confirmedOrder.receipt : (updatedOrder ? updatedOrder.receipt : null),
+      order: confirmedOrder,
+      order_token: orderToken
     });
 
   } catch (error) {

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const FRONTEND_SCRIPTS = ['script.js', 'cart.js', 'auth.js'];
+const FRONTEND_SCRIPTS = ['script.js', 'cart.js', 'auth.js', 'manage-orders.js'];
 
 for (const file of FRONTEND_SCRIPTS) {
   test(`Frontend Syntax - ${file} parses without syntax errors`, () => {

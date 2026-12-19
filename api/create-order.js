@@ -160,7 +160,7 @@ export default async function handler(req, res) {
       // Optional Google Sheet / Email notification via Google Apps Script webhook
       let forwardedToSheet = false;
       const webhookUrl = String(process.env.GOOGLE_ORDERS_SCRIPT_URL || process.env.GOOGLE_APPS_SCRIPT_URL || '').trim();
-      const formSecret = String(process.env.FORM_SECRET || '').trim();
+      const formSecret = String(process.env.ORDERS_SCRIPT_SECRET || process.env.FORM_SECRET || '').trim();
       if (webhookUrl && formSecret) {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 5000);
@@ -239,6 +239,7 @@ export default async function handler(req, res) {
       order_id: order.id,
       receipt,
       amount: order.amount,
+      amount_paise: order.amount,
       currency: order.currency,
       status: 'Payment Initiated',
       customer: {
@@ -250,6 +251,8 @@ export default async function handler(req, res) {
       items: calculation.items,
       subtotal: calculation.subtotal,
       discount: calculation.discount,
+      shipping_fee: calculation.shippingFee,
+      grand_total_rupees: calculation.grandTotal,
       promo_code: calculation.promoCode || ''
     });
 

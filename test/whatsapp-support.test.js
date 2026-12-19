@@ -37,8 +37,9 @@ test('Storefront - all active HTML pages include quick WhatsApp support link and
   for (const file of ACTIVE_HTML_PAGES) {
     const html = fs.readFileSync(file, 'utf8');
     assert.ok(html.includes('id="floatingWhatsApp"'), `${file} must include floating WhatsApp support button`);
-    assert.ok(html.includes('styles.css?v=28'), `${file} must reference styles.css?v=28`);
-    assert.ok(html.includes('cart.js?v=18'), `${file} must reference cart.js?v=18`);
+    assert.ok(html.includes('styles.css?v=29'), `${file} must reference styles.css?v=29`);
+    assert.ok(html.includes('auth.js?v=8'), `${file} must reference auth.js?v=8`);
+    assert.ok(html.includes('cart.js?v=19'), `${file} must reference cart.js?v=19`);
     assert.ok(html.includes('script.js?v=21'), `${file} must reference script.js?v=21`);
   }
 

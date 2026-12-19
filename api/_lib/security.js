@@ -1,4 +1,5 @@
 // api/_lib/security.js - Shared CORS, Rate Limiting, Input Sanitization & Security Headers
+import crypto from 'crypto';
 
 export const ALLOWED_ORIGINS = new Set([
   'https://www.panooja.com',
@@ -38,10 +39,19 @@ export function applyStaticSecurityHeaders(res) {
   });
 }
 
-export function isAllowedOrigin(origin) {
+export function isAllowedOrigin(origin, req = null) {
   if (!origin || typeof origin !== 'string') return false;
-  if (ALLOWED_ORIGINS.has(origin)) return true;
-  if (process.env.VERCEL_URL && origin === `https://${process.env.VERCEL_URL}`) {
+  const normalizedOrigin = origin.trim().replace(/\/+$/, '');
+  if (!normalizedOrigin) return false;
+  if (ALLOWED_ORIGINS.has(normalizedOrigin)) return true;
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(normalizedOrigin)) {
+    return true;
+  }
+  const reqHost = req && req.headers ? String(req.headers.host || '').trim() : '';
+  if (reqHost && (normalizedOrigin === `http://${reqHost}` || normalizedOrigin === `https://${reqHost}`)) {
+    return true;
+  }
+  if (process.env.VERCEL_URL && normalizedOrigin === `https://${process.env.VERCEL_URL}`) {
     return true;
   }
   return false;
@@ -61,13 +71,14 @@ export function applyApiCorsAndHeaders(req, res, allowedMethods = 'POST, OPTIONS
 
   const origin = req && req.headers ? req.headers.origin : '';
   if (origin) {
-    if (!isAllowedOrigin(origin)) {
+    if (!isAllowedOrigin(origin, req)) {
       res.status(403).json({ ok: false, error: 'Cross-origin request forbidden.' });
       return false;
     }
-    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Origin', origin.trim().replace(/\/+$/, ''));
     res.setHeader('Access-Control-Allow-Methods', allowedMethods);
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Key');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
   }
 
   return true;
@@ -129,4 +140,122 @@ export function sanitizePlainText(val, maxLen = 200) {
     .replace(/[<>]/g, '')
     .trim()
     .slice(0, maxLen);
+}
+
+const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+
+export function getSessionSecret() {
+  return (
+    String(process.env.SESSION_SECRET || '').trim() ||
+    String(process.env.FORM_SECRET || '').trim() ||
+    String(process.env.ORDER_ADMIN_SECRET || '').trim() ||
+    String(process.env.RAZORPAY_KEY_SECRET || '').trim() ||
+    EPHEMERAL_SESSION_SECRET
+  );
+}
+
+export function getConfiguredAdminSecret() {
+  return (
+    String(process.env.ORDER_ADMIN_SECRET || '').trim() ||
+    String(process.env.ADMIN_PASSCODE || '').trim() ||
+    String(process.env.FORM_SECRET || '').trim()
+  );
+}
+
+export function safeCompareSecrets(provided, expected) {
+  if (!provided || !expected) return false;
+  const a = crypto.createHash('sha256').update(String(provided)).digest();
+  const b = crypto.createHash('sha256').update(String(expected)).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+export function signToken(payload, ttlSeconds = 60 * 60 * 24 * 7) {
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+  const body = Buffer.from(JSON.stringify({ ...payload, exp })).toString('base64url');
+  const sig = crypto.createHmac('sha256', getSessionSecret()).update(body).digest('base64url');
+  return `${body}.${sig}`;
+}
+
+export function verifyToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  const dotIdx = token.indexOf('.');
+  if (dotIdx <= 0) return null;
+  const body = token.slice(0, dotIdx);
+  const sig = token.slice(dotIdx + 1);
+  if (!sig) return null;
+
+  const expectedSig = crypto.createHmac('sha256', getSessionSecret()).update(body).digest('base64url');
+  const actualBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (actualBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(actualBuf, expectedBuf)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (parsed.exp && Math.floor(Date.now() / 1000) > Number(parsed.exp)) {
+      return null;
+    }
+    return parsed;
+  } catch (e) {
+    return null;
+  }
+}
+
+export function parseCookies(req) {
+  const header = req && req.headers ? req.headers.cookie : '';
+  if (!header || typeof header !== 'string') return {};
+  const cookies = {};
+  for (const part of header.split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = part.slice(0, eqIdx).trim();
+    const rawVal = part.slice(eqIdx + 1).trim();
+    if (!key) continue;
+    try {
+      cookies[key] = decodeURIComponent(rawVal);
+    } catch (e) {
+      cookies[key] = rawVal;
+    }
+  }
+  return cookies;
+}
+
+export function isHttpsRequest(req) {
+  if (process.env.VERCEL || process.env.NODE_ENV === 'production') return true;
+  const proto = req && req.headers ? req.headers['x-forwarded-proto'] : '';
+  return String(proto || '').toLowerCase() === 'https';
+}
+
+export function buildSetCookie(name, value, { maxAge = 60 * 60 * 24 * 7, httpOnly = true, sameSite = 'Lax', path = '/', secure = false } = {}) {
+  const parts = [`${name}=${encodeURIComponent(String(value || ''))}`, `Path=${path}`, `Max-Age=${Math.max(0, Math.floor(maxAge))}`, `SameSite=${sameSite}`];
+  if (httpOnly) parts.push('HttpOnly');
+  if (secure) parts.push('Secure');
+  return parts.join('; ');
+}
+
+export function appendSetCookieHeader(res, cookieStr) {
+  if (!res || !cookieStr) return;
+  const existing = typeof res.getHeader === 'function' ? res.getHeader('Set-Cookie') : undefined;
+  if (!existing) {
+    res.setHeader('Set-Cookie', cookieStr);
+  } else if (Array.isArray(existing)) {
+    res.setHeader('Set-Cookie', [...existing, cookieStr]);
+  } else {
+    res.setHeader('Set-Cookie', [existing, cookieStr]);
+  }
+}
+
+export function normalizeIndianPhoneDigits(val) {
+  const digits = String(val || '').replace(/[^0-9]/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) {
+    const trimmed = digits.slice(2);
+    return /^[6-9]\d{9}$/.test(trimmed) ? trimmed : '';
+  }
+  if (digits.length === 11 && digits.startsWith('0')) {
+    const trimmed = digits.slice(1);
+    return /^[6-9]\d{9}$/.test(trimmed) ? trimmed : '';
+  }
+  return /^[6-9]\d{9}$/.test(digits) ? digits : '';
 }

@@ -9,6 +9,8 @@ import createOrderHandler from './api/create-order.js';
 import verifyPaymentHandler from './api/verify-payment.js';
 import earlyAccessHandler from './api/early-access.js';
 import googleAuthHandler from './api/auth/google.js';
+import ordersHandler from './api/orders.js';
+import adminOrdersHandler from './api/admin/orders.js';
 import productSeoHandler from './api/product-seo.js';
 import sitemapHandler from './api/sitemap.js';
 import { applyStaticSecurityHeaders } from './api/_lib/security.js';
@@ -170,7 +172,7 @@ export function handleRequest(req, res) {
     lowerPath === '/package.json' ||
     lowerPath === '/package-lock.json' ||
     lowerPath === '/vercel.json' ||
-    /^\/(data|lib|test|node_modules)(\/|$)/.test(lowerPath) ||
+    /^\/(data|lib|test|docs|node_modules)(\/|$)/.test(lowerPath) ||
     lowerPath.endsWith('.md') ||
     lowerPath === '/readme.txt' ||
     lowerPath === '/products/readme.txt' ||
@@ -220,6 +222,12 @@ export function handleRequest(req, res) {
   if (collapsedPath === '/api/auth/google') {
     return adaptReqRes(req, res, googleAuthHandler);
   }
+  if (collapsedPath === '/api/orders') {
+    return adaptReqRes(req, res, ordersHandler);
+  }
+  if (collapsedPath === '/api/admin/orders') {
+    return adaptReqRes(req, res, adminOrdersHandler);
+  }
   if (collapsedPath === '/api/product-seo') {
     return adaptReqRes(req, res, productSeoHandler);
   }
@@ -235,6 +243,11 @@ export function handleRequest(req, res) {
   // Serve /404 and /404.html with true HTTP 404 status (avoid Soft-404)
   if (lowerPath === '/404' || lowerPath === '/404.html') {
     return serve404Page(res);
+  }
+
+  // Prevent search indexing of private owner order portal
+  if (lowerPath === '/manage-orders' || lowerPath === '/manage-orders.html') {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   }
 
   // Static File Serving

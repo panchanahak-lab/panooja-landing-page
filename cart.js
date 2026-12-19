@@ -1650,6 +1650,37 @@ async function payWithRazorpay(isPageCheckout = false) {
 
           if (verifyRes.ok && verifyData.ok) {
             // Payment verified successfully!
+            const purchasedItems = cart.map(item => ({
+              sku: item.sku || item.id,
+              name: item.name,
+              quantity: item.quantity,
+              price: Number(item.price || 0),
+              itemTotal: Number(item.price || 0) * Math.max(1, Number(item.quantity || 1))
+            }));
+            const orderRecord = verifyData.order || {
+              order_id: paymentResponse.razorpay_order_id,
+              receipt: verifyData.receipt || '',
+              payment_id: paymentResponse.razorpay_payment_id,
+              payment_status: verifyData.order_status || 'Payment Verified',
+              fulfillment_status: verifyData.fulfillment_status || 'Order Confirmed',
+              purchased_at: verifyData.purchased_at || new Date().toISOString(),
+              expected_delivery_date: verifyData.expected_delivery_date || '',
+              expected_delivery_label: verifyData.expected_delivery_label || '',
+              tracking_number: verifyData.tracking_number || '',
+              courier_name: verifyData.courier_name || '',
+              amount_rupees: grandTotal,
+              items: purchasedItems,
+              customer: {
+                name: name,
+                phone: cleanPhone,
+                email: clientEmail,
+                address: fullAddress
+              }
+            };
+            if (window.panoojaAuth && typeof window.panoojaAuth.recordOrderReceipt === 'function') {
+              window.panoojaAuth.recordOrderReceipt(orderRecord, verifyData.order_token || '');
+            }
+
             cart = [];
             appliedCoupon = null;
             saveCart();
@@ -1661,8 +1692,15 @@ async function payWithRazorpay(isPageCheckout = false) {
               amount: grandTotal,
               name: name,
               phone: cleanPhone,
+              email: clientEmail,
               address: fullAddress,
               pincode: cleanPincode,
+              fulfillmentStatus: orderRecord.fulfillment_status || 'Order Confirmed',
+              expectedDeliveryDate: orderRecord.expected_delivery_date || '',
+              expectedDeliveryLabel: orderRecord.expected_delivery_label || '',
+              trackingNumber: orderRecord.tracking_number || '',
+              courierName: orderRecord.courier_name || '',
+              purchasedAt: orderRecord.purchased_at || '',
               triggerEl: isPageCheckout ? btnEl : document.getElementById('navCart')
             });
 
@@ -1731,6 +1769,18 @@ function showPaymentSuccessDialog(details) {
   const existing = document.getElementById('paymentSuccessModal');
   if (existing) closeStatusModal(existing);
 
+  const etaInfo = (window.panoojaAuth && typeof window.panoojaAuth.calculateExpectedDeliveryDate === 'function')
+    ? window.panoojaAuth.calculateExpectedDeliveryDate(details.purchasedAt, 7)
+    : null;
+  const expectedLabel = details.expectedDeliveryLabel || (etaInfo ? etaInfo.displayDate : '7 days from purchase date');
+  const fulfillmentStatus = details.fulfillmentStatus || 'Order Confirmed';
+  const stepperHtml = (window.panoojaAuth && typeof window.panoojaAuth.buildOrderProgressHtml === 'function')
+    ? window.panoojaAuth.buildOrderProgressHtml(fulfillmentStatus)
+    : '';
+  const trackingLine = details.trackingNumber
+    ? `<strong>${escapeCartHtml(details.courierName || 'Courier')}:</strong> ${escapeCartHtml(details.trackingNumber)}`
+    : 'Tracking details will be shared on WhatsApp &amp; updated in My Orders once dispatched.';
+
   const modal = document.createElement('div');
   modal.id = 'paymentSuccessModal';
   modal.className = 'status-modal-backdrop';
@@ -1742,8 +1792,22 @@ function showPaymentSuccessDialog(details) {
     <div class="status-modal-card">
       <div class="status-modal-icon is-success" aria-hidden="true">✓</div>
       <h3 id="paymentSuccessTitle" class="status-modal-title">Payment Successful!</h3>
-      <p class="status-modal-desc">Thank you for shopping with PANOOJA. Your order has been placed and will be dispatched within 24 hours.</p>
-      
+      <p class="status-modal-desc">Thank you for shopping with PANOOJA. Your order is confirmed and will be dispatched within 24 hours.</p>
+
+      <div class="status-modal-eta-card">
+        <div class="status-eta-row">
+          <span class="status-eta-kicker">ORDER STATUS</span>
+          <span class="order-status-pill">${escapeCartHtml(fulfillmentStatus)}</span>
+        </div>
+        ${stepperHtml}
+        <div class="status-eta-arrival">
+          <span class="status-eta-label">Estimated Delivery Date</span>
+          <strong class="status-eta-date">${escapeCartHtml(expectedLabel)}</strong>
+          <span class="status-eta-sub">7-day arrival estimate from your purchase date.</span>
+        </div>
+        <div class="status-eta-tracking-note">${trackingLine}</div>
+      </div>
+
       <div class="status-modal-summary">
         <div><strong>Order ID:</strong> ${escapeCartHtml(details.orderId)}</div>
         <div><strong>Payment ID:</strong> ${escapeCartHtml(details.paymentId)}</div>
@@ -1753,7 +1817,10 @@ function showPaymentSuccessDialog(details) {
       </div>
 
       <div class="status-modal-actions">
-        <button type="button" class="button button-primary status-modal-btn" id="successModalCloseBtn">
+        <button type="button" class="button button-primary status-modal-btn" id="paymentSuccessTrackOrdersBtn">
+          View My Orders &amp; Tracking
+        </button>
+        <button type="button" class="button button-secondary status-modal-btn" id="successModalCloseBtn">
           Continue Exploring
         </button>
       </div>
@@ -1764,6 +1831,16 @@ function showPaymentSuccessDialog(details) {
 
   if (window.PanoojaDialog && typeof window.PanoojaDialog.open === 'function') {
     window.PanoojaDialog.open(modal, details.triggerEl || null, () => closeStatusModal(modal));
+  }
+
+  const trackBtn = document.getElementById('paymentSuccessTrackOrdersBtn');
+  if (trackBtn) {
+    trackBtn.addEventListener('click', () => {
+      closeStatusModal(modal);
+      if (window.panoojaAuth && typeof window.panoojaAuth.openOrdersModal === 'function') {
+        window.panoojaAuth.openOrdersModal(details.triggerEl || null);
+      }
+    });
   }
 
   const closeBtn = document.getElementById('successModalCloseBtn');
