@@ -8,6 +8,16 @@
   },
   "rewrites": [
     {
+      "source": "/sitemap.xml",
+      "destination": "/api/sitemap"
+    },
+    {
+      "source": "/product/:slug",
+      "destination": "/api/product-seo?slug=:slug"
+    }
+  ],
+  "headers": [
+    {
       "source": "/manage-orders",
       "headers": [
         {
@@ -25,16 +35,6 @@
         }
       ]
     },
-    {
-      "source": "/sitemap.xml",
-      "destination": "/api/sitemap"
-    },
-    {
-      "source": "/product/:slug",
-      "destination": "/api/product-seo?slug=:slug"
-    }
-  ],
-  "headers": [
     {
       "source": "/(.*)",
       "headers": [
