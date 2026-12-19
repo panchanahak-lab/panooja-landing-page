@@ -12,6 +12,8 @@
 
   let allOrders = [];
   let allowedStatuses = DEFAULT_STATUSES.slice();
+  let pending2faSetupToken = '';
+  let pending2faSecret = '';
 
   function escapeHtml(str) {
     return String(str || '')
@@ -52,12 +54,14 @@
     return 'is-confirmed';
   }
 
-  function showAuthView({ notConfigured = false, errorMsg = '' } = {}) {
+  function showAuthView({ notConfigured = false, twoFactorRequired = false, errorMsg = '' } = {}) {
     const authSection = document.getElementById('adminAuthSection');
     const dashSection = document.getElementById('adminDashboardSection');
     const headerControls = document.getElementById('adminHeaderControls');
     const setupHelp = document.getElementById('adminSetupHelp');
     const loginForm = document.getElementById('adminLoginForm');
+    const totpGroup = document.getElementById('adminTotpGroup');
+    const totpInput = document.getElementById('adminTotpInput');
     const errEl = document.getElementById('adminAuthError');
 
     if (authSection) authSection.hidden = false;
@@ -65,21 +69,27 @@
     if (headerControls) headerControls.hidden = true;
     if (setupHelp) setupHelp.hidden = !notConfigured;
     if (loginForm) loginForm.hidden = Boolean(notConfigured);
+    if (totpGroup) totpGroup.hidden = !twoFactorRequired;
+    if (totpInput) totpInput.required = Boolean(twoFactorRequired);
     if (errEl) {
       errEl.textContent = errorMsg;
       errEl.style.display = errorMsg ? 'block' : 'none';
     }
   }
 
-  function showDashboardView(storageInfo) {
+  function showDashboardView(storageInfo, twoFactorEnabled = false) {
     const authSection = document.getElementById('adminAuthSection');
     const dashSection = document.getElementById('adminDashboardSection');
     const headerControls = document.getElementById('adminHeaderControls');
     const banner = document.getElementById('adminStorageBanner');
+    const setupDetails = document.getElementById('adminTwoFactorSetupDetails');
+    const activeBadge = document.getElementById('admin2faActiveBadge');
 
     if (authSection) authSection.hidden = true;
     if (dashSection) dashSection.hidden = false;
     if (headerControls) headerControls.hidden = false;
+    if (setupDetails) setupDetails.hidden = Boolean(twoFactorEnabled);
+    if (activeBadge) activeBadge.hidden = !twoFactorEnabled;
 
     if (banner && storageInfo) {
       if (storageInfo.sheet_sync_status === 'ok') {
@@ -352,11 +362,11 @@
         return;
       }
       if (res.status === 401) {
-        showAuthView();
+        showAuthView({ twoFactorRequired: Boolean(data.two_factor_required) });
         return;
       }
       if (!res.ok || !data.ok) {
-        showDashboardView(data.storage);
+        showDashboardView(data.storage, Boolean(data.two_factor_enabled));
         if (errEl) {
           errEl.textContent = data.error || 'Failed to load orders.';
           errEl.style.display = 'block';
@@ -368,7 +378,7 @@
       if (Array.isArray(data.allowed_statuses) && data.allowed_statuses.length > 0) {
         allowedStatuses = data.allowed_statuses;
       }
-      showDashboardView(data.storage);
+      showDashboardView(data.storage, Boolean(data.two_factor_enabled));
       updateStats();
       renderOrdersList();
     } catch (err) {
@@ -389,9 +399,11 @@
       loginForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const passcodeInput = document.getElementById('adminPasscodeInput');
+        const totpInput = document.getElementById('adminTotpInput');
         const submitBtn = document.getElementById('adminLoginSubmitBtn');
         const errEl = document.getElementById('adminAuthError');
         const passcode = passcodeInput ? passcodeInput.value : '';
+        const totpCode = totpInput ? totpInput.value.trim() : '';
 
         if (submitBtn) {
           submitBtn.disabled = true;
@@ -406,19 +418,22 @@
           const res = await fetch('/api/admin/orders', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'login', passcode })
+            body: JSON.stringify({ action: 'login', passcode, totp_code: totpCode })
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok || !data.ok) {
             if (res.status === 503) {
               showAuthView({ notConfigured: true, errorMsg: data.error || '' });
-            } else if (errEl) {
-              errEl.textContent = data.error || 'Authentication failed.';
-              errEl.style.display = 'block';
+            } else {
+              showAuthView({
+                twoFactorRequired: Boolean(data.two_factor_required),
+                errorMsg: data.error || 'Authentication failed.'
+              });
             }
             return;
           }
           if (passcodeInput) passcodeInput.value = '';
+          if (totpInput) totpInput.value = '';
           await loadAdminOrders();
         } catch (err) {
           if (errEl) {
@@ -503,6 +518,94 @@
           if (errEl) {
             errEl.textContent = 'Connection error saving manual order.';
             errEl.style.display = 'block';
+          }
+        }
+      });
+    }
+
+    const gen2faBtn = document.getElementById('adminGenerate2faBtn');
+    const copy2faBtn = document.getElementById('adminCopy2faKeyBtn');
+    const verify2faForm = document.getElementById('adminVerify2faSetupForm');
+
+    if (gen2faBtn) {
+      gen2faBtn.addEventListener('click', async () => {
+        const keyPanel = document.getElementById('admin2faKeyPanel');
+        const secretEl = document.getElementById('admin2faSecretDisplay');
+        const appLink = document.getElementById('admin2faAppLink');
+        const feedbackEl = document.getElementById('admin2faSetupFeedback');
+        if (feedbackEl) {
+          feedbackEl.textContent = '';
+          feedbackEl.className = 'admin-save-status-msg';
+        }
+        gen2faBtn.disabled = true;
+        try {
+          const res = await fetch('/api/admin/orders', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'generate_2fa_setup' })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.ok || !data.secret) {
+            if (feedbackEl) {
+              feedbackEl.className = 'admin-save-status-msg is-err';
+              feedbackEl.textContent = data.error || 'Could not generate authenticator key.';
+            }
+            return;
+          }
+          pending2faSecret = data.secret;
+          pending2faSetupToken = data.setup_token || '';
+          if (secretEl) secretEl.textContent = data.secret;
+          if (appLink && data.otpauth_uri) appLink.setAttribute('href', data.otpauth_uri);
+          if (keyPanel) keyPanel.hidden = false;
+        } finally {
+          gen2faBtn.disabled = false;
+        }
+      });
+    }
+
+    if (copy2faBtn) {
+      copy2faBtn.addEventListener('click', async () => {
+        if (!pending2faSecret) return;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(pending2faSecret);
+            copy2faBtn.textContent = 'Copied!';
+            setTimeout(() => { copy2faBtn.textContent = 'Copy Key'; }, 1800);
+          }
+        } catch (e) {}
+      });
+    }
+
+    if (verify2faForm) {
+      verify2faForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const inputEl = document.getElementById('adminSetupTotpInput');
+        const feedbackEl = document.getElementById('admin2faSetupFeedback');
+        const code = inputEl ? inputEl.value.trim() : '';
+        try {
+          const res = await fetch('/api/admin/orders', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'verify_2fa_setup',
+              setup_token: pending2faSetupToken,
+              totp_code: code
+            })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (feedbackEl) {
+            if (res.ok && data.ok) {
+              feedbackEl.className = 'admin-save-status-msg is-ok';
+              feedbackEl.textContent = 'Verified! Your app matches. Now paste that setup key into Vercel as ORDER_ADMIN_TOTP_SECRET and redeploy.';
+            } else {
+              feedbackEl.className = 'admin-save-status-msg is-err';
+              feedbackEl.textContent = data.error || 'Verification failed.';
+            }
+          }
+        } catch (err) {
+          if (feedbackEl) {
+            feedbackEl.className = 'admin-save-status-msg is-err';
+            feedbackEl.textContent = 'Network error verifying code.';
           }
         }
       });

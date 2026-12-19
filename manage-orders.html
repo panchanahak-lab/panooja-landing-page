@@ -47,6 +47,10 @@
           <label for="adminPasscodeInput">Owner Passcode</label>
           <input type="password" id="adminPasscodeInput" placeholder="Enter ORDER_ADMIN_SECRET passcode" required autocomplete="current-password" />
         </div>
+        <div class="form-group" id="adminTotpGroup" hidden>
+          <label for="adminTotpInput">6-Digit Google Authenticator Code</label>
+          <input type="text" id="adminTotpInput" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="e.g. 123456" autocomplete="one-time-code" />
+        </div>
         <button type="submit" class="button button-primary" id="adminLoginSubmitBtn">Unlock Orders Dashboard</button>
       </form>
       <div id="adminSetupHelp" class="status-modal-notice" hidden>
@@ -58,6 +62,37 @@
     <!-- Authenticated Orders Dashboard -->
     <section id="adminDashboardSection" hidden>
       <div id="adminStorageBanner" class="admin-storage-banner"></div>
+
+      <details class="admin-manual-details" id="adminTwoFactorSetupDetails" hidden>
+        <summary>Optional Security: Enable Google Authenticator (2FA)</summary>
+        <div class="admin-2fa-setup-body">
+          <p class="client-lookup-hint">Add a 6-digit Google Authenticator code on top of your owner passcode. Nothing is sent to third-party servers — you verify it works first before turning it on in Vercel.</p>
+          <div class="admin-order-action-btns">
+            <button type="button" class="button button-secondary" id="adminGenerate2faBtn">Generate Authenticator Key</button>
+          </div>
+          <div id="admin2faKeyPanel" hidden>
+            <p class="client-lookup-hint"><strong>Step 1:</strong> Open Google Authenticator on your phone &rarr; <strong>+</strong> &rarr; <strong>Enter a setup key</strong> (Time-based) and paste this key:</p>
+            <div class="client-tracking-num-row">
+              <code class="client-tracking-code" id="admin2faSecretDisplay"></code>
+              <button type="button" class="btn-copy-tracking" id="adminCopy2faKeyBtn">Copy Key</button>
+              <a href="#" class="client-order-wa-link" id="admin2faAppLink">Open in Authenticator App &rarr;</a>
+            </div>
+            <form id="adminVerify2faSetupForm" class="admin-auth-form" method="post" novalidate>
+              <div class="form-group">
+                <label for="adminSetupTotpInput"><strong>Step 2:</strong> Enter the 6-digit code shown in your app to verify it</label>
+                <input type="text" id="adminSetupTotpInput" inputmode="numeric" maxlength="6" placeholder="123456" autocomplete="one-time-code" />
+              </div>
+              <button type="submit" class="button button-primary">Verify 6-Digit Code</button>
+            </form>
+            <p id="admin2faSetupFeedback" class="admin-save-status-msg" aria-live="polite"></p>
+            <p class="client-lookup-hint"><strong>Step 3 (Only after Verify succeeds):</strong> Add <code>ORDER_ADMIN_TOTP_SECRET</code> with that exact setup key in Vercel Environment Variables (Production &amp; Preview) and redeploy. <em>If you ever lose your phone, simply delete <code>ORDER_ADMIN_TOTP_SECRET</code> in Vercel and redeploy.</em></p>
+          </div>
+        </div>
+      </details>
+
+      <div id="admin2faActiveBadge" class="admin-storage-banner is-ok" hidden>
+        <strong>Google Authenticator (2FA) is Active.</strong> Sign-in requires both your owner passcode and your 6-digit authenticator code.
+      </div>
 
       <div class="admin-stats-grid" id="adminStatsGrid">
         <div class="admin-stat-card">
@@ -178,6 +213,6 @@
   </datalist>
 
   <script src="/config.js?v=3" defer></script>
-  <script src="/manage-orders.js?v=1" defer></script>
+  <script src="/manage-orders.js?v=2" defer></script>
 </body>
 </html>

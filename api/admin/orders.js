@@ -22,6 +22,12 @@ import {
   syncOrdersFromGoogleSheet,
   updateOrderTracking
 } from '../_lib/order-tracking.js';
+import {
+  buildOtpAuthUri,
+  consumeTotpStep,
+  generateTotpSecret,
+  verifyTotpCode
+} from '../_lib/totp.js';
 
 const ADMIN_SESSION_COOKIE = 'panooja_admin_session';
 
@@ -50,11 +56,13 @@ function parseJsonBody(req) {
   return { ok: true, data: body };
 }
 
-function isAdminAuthenticated(req, configuredSecret) {
+function isAdminAuthenticated(req, configuredSecret, { twoFactorEnabled = false } = {}) {
   if (!configuredSecret) return false;
-  const headerKey = req && req.headers ? String(req.headers['x-admin-key'] || '').trim() : '';
-  if (headerKey && safeCompareSecrets(headerKey, configuredSecret)) {
-    return true;
+  if (!twoFactorEnabled) {
+    const headerKey = req && req.headers ? String(req.headers['x-admin-key'] || '').trim() : '';
+    if (headerKey && safeCompareSecrets(headerKey, configuredSecret)) {
+      return true;
+    }
   }
   const cookies = parseCookies(req);
   const token = cookies[ADMIN_SESSION_COOKIE] || '';
@@ -80,6 +88,8 @@ export default async function handler(req, res) {
   }
 
   const configuredSecret = getConfiguredAdminSecret();
+  const configuredTotpSecret = String(process.env.ORDER_ADMIN_TOTP_SECRET || '').trim();
+  const twoFactorEnabled = Boolean(configuredTotpSecret);
 
   try {
     if (req.method === 'POST') {
@@ -123,8 +133,35 @@ export default async function handler(req, res) {
         if (!safeCompareSecrets(provided, configuredSecret)) {
           return res.status(401).json({
             ok: false,
+            two_factor_required: twoFactorEnabled,
             error: 'Incorrect owner passcode. Please try again.'
           });
+        }
+
+        if (twoFactorEnabled) {
+          const totpCode = String(body.totp_code || '').trim();
+          if (!totpCode) {
+            return res.status(401).json({
+              ok: false,
+              two_factor_required: true,
+              error: 'Enter the 6-digit code from Google Authenticator.'
+            });
+          }
+          const totpCheck = verifyTotpCode(configuredTotpSecret, totpCode, { window: 1 });
+          if (!totpCheck.ok) {
+            return res.status(401).json({
+              ok: false,
+              two_factor_required: true,
+              error: 'Invalid or expired 6-digit authenticator code.'
+            });
+          }
+          if (!consumeTotpStep(totpCheck.step, { scope: 'admin_login' })) {
+            return res.status(401).json({
+              ok: false,
+              two_factor_required: true,
+              error: 'That 6-digit code was already used. Wait for the next code and try again.'
+            });
+          }
         }
 
         const sessionToken = signToken({ typ: 'admin_session' }, 60 * 60 * 12);
@@ -142,13 +179,58 @@ export default async function handler(req, res) {
         return res.status(200).json({
           ok: true,
           authenticated: true,
+          two_factor_enabled: twoFactorEnabled,
           storage: getOrderStorageDiagnostics(),
           allowed_statuses: ALL_FULFILLMENT_STATUSES
         });
       }
 
-      if (!isAdminAuthenticated(req, configuredSecret)) {
-        return res.status(401).json({ ok: false, error: 'Owner authentication required.' });
+      if (!isAdminAuthenticated(req, configuredSecret, { twoFactorEnabled })) {
+        return res.status(401).json({
+          ok: false,
+          two_factor_required: twoFactorEnabled,
+          error: 'Owner authentication required.'
+        });
+      }
+
+      if (action === 'generate_2fa_setup') {
+        const secret = generateTotpSecret(20);
+        const otpauthUri = buildOtpAuthUri({
+          secret,
+          accountName: 'owner@panooja.com',
+          issuer: 'PANOOJA Admin'
+        });
+        const setupToken = signToken({ typ: 'totp_setup', sec: secret }, 600);
+        return res.status(200).json({
+          ok: true,
+          secret,
+          otpauth_uri: otpauthUri,
+          setup_token: setupToken
+        });
+      }
+
+      if (action === 'verify_2fa_setup') {
+        const setupToken = String(body.setup_token || '').trim();
+        const totpCode = String(body.totp_code || '').trim();
+        const parsedSetup = verifyToken(setupToken);
+        if (!parsedSetup || parsedSetup.typ !== 'totp_setup' || !parsedSetup.sec) {
+          return res.status(400).json({
+            ok: false,
+            error: 'Setup session expired. Click Generate Authenticator Key again.'
+          });
+        }
+        const check = verifyTotpCode(parsedSetup.sec, totpCode, { window: 1 });
+        if (!check.ok) {
+          return res.status(400).json({
+            ok: false,
+            error: 'Code did not match yet. Check the latest 6-digit code in Google Authenticator and try again.'
+          });
+        }
+        return res.status(200).json({
+          ok: true,
+          verified: true,
+          secret_env_name: 'ORDER_ADMIN_TOTP_SECRET'
+        });
       }
 
       if (action === 'create_manual_order') {
@@ -175,8 +257,12 @@ export default async function handler(req, res) {
       });
     }
 
-    if (!isAdminAuthenticated(req, configuredSecret)) {
-      return res.status(401).json({ ok: false, error: 'Owner authentication required.' });
+    if (!isAdminAuthenticated(req, configuredSecret, { twoFactorEnabled })) {
+      return res.status(401).json({
+        ok: false,
+        two_factor_required: twoFactorEnabled,
+        error: 'Owner authentication required.'
+      });
     }
 
     if (req.method === 'GET') {
@@ -186,6 +272,7 @@ export default async function handler(req, res) {
       return res.status(200).json({
         ok: true,
         authenticated: true,
+        two_factor_enabled: twoFactorEnabled,
         orders,
         allowed_statuses: ALL_FULFILLMENT_STATUSES,
         storage: getOrderStorageDiagnostics()
